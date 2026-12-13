@@ -221,7 +221,8 @@
   template <uint8_t serial>
   struct MarlinSerialCfg {
     static constexpr int PORT               = serial;
-    static constexpr unsigned int RX_SIZE   = RX_BUFFER_SIZE;
+    // TripleF3D: only the main port (USB + Wi-Fi uploads) needs the big buffer; the touch screen port gets 128 bytes
+    static constexpr unsigned int RX_SIZE   = serial == SERIAL_PORT ? RX_BUFFER_SIZE : 128;
     static constexpr unsigned int TX_SIZE   = TX_BUFFER_SIZE;
     static constexpr bool XONOFF            = ENABLED(SERIAL_XON_XOFF);
     static constexpr bool EMERGENCYPARSER   = ENABLED(EMERGENCY_PARSER);

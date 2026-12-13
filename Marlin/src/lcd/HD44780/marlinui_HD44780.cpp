@@ -508,8 +508,8 @@ void MarlinUI::clear_lcd() { lcd.clear(); }
      *   The 3 spare glyph slots are redrawn on the fly to "ignite" each tube from the apex
      *   out to its ends, bottom chevron first (rising layers), followed by a neon flicker.
      *
-     * Scene 2 - the ESCALOPLAB wordmark in double-height letters (2x2 cells each, 20 columns),
-     *   squared and corner-cut like the Tektur brand font, built from 8 stroke glyphs.
+     * Scene 2 - the TRIPLE F3D wordmark in double-height letters (2x2 cells each, I one cell wide),
+     *   squared like the brand font, built from 8 stroke glyphs.
      */
 
     //
@@ -598,11 +598,15 @@ void MarlinUI::clear_lcd() { lcd.clear(); }
       { B11000, B11000, B11000, B11000, B11000, B11000, B11000, B11000 },   // 6 = stem
       { B11111, B11111, B11000, B11000, B11000, B11000, B11111, B11111 }    // 7 = stem + both bars   (left cell)
     };
+    // Slot 4 for TRIPLE F3D: a short middle bar + stem + bottom bar (right cell), the lower half of the 3 and the D
+    static const PROGMEM byte esc_font_4[8] = { B01110, B01110, B00110, B00110, B00110, B00110, B11110, B11110 };
 
     #define _SP 0x20
-    //                                              E      S      C      A      L        O      P      L        A      B
-    static const PROGMEM uint8_t esc_word_top[] = { 0,2,   7,2,   0,2,   0,1,   6,_SP,   0,1,   0,1,   6,_SP,   0,1,   0,1 },
-                                 esc_word_bot[] = { 7,5,   5,4,   3,5,   0,1,   3,5,     3,4,   0,2,   3,5,     0,1,   7,4 };
+    //                                                    T        R      I    P      L        E          F        3      D
+    static const PROGMEM uint8_t esc_word_top[] = { _SP,  2,0,     0,1,   6,   0,1,   6,_SP,   0,2,  _SP,  0,2,     2,1,   0,1,  _SP },
+                                 esc_word_bot[] = { _SP,  _SP,6,   0,6,   6,   0,2,   3,5,     7,5,  _SP,  0,_SP,   5,4,   3,4,  _SP };
+    #define ESC_WORD_NEON_FROM 13   // "F3D" flickers like a neon sign
+    #define ESC_WORD_NEON_TO   18
     #define ESC_WORD_COL ((LCD_WIDTH - 20) / 2)
     #define ESC_WORD_ROW 1
 
@@ -656,17 +660,17 @@ void MarlinUI::clear_lcd() { lcd.clear(); }
       safe_delay(200);
 
       // ---------------- Scene 2: the wordmark ----------------
-      for (uint8_t i = 0; i < 8; ++i) esc_glyph(i, esc_font[i]);
+      for (uint8_t i = 0; i < 8; ++i) esc_glyph(i, i == 4 ? esc_font_4 : esc_font[i]);
 
       // Letters are laid down left to right, like a nozzle pass
       for (uint8_t i = 0; i < 20; ++i) { esc_word_cells(i, i); safe_delay(42); }
 
-      // "LAB" is the neon part of the wordmark: give it a flicker
+      // "F3D" is the neon part of the wordmark: give it a flicker
       safe_delay(300);
-      esc_word_cells(14, 19, false); safe_delay(70);
-      esc_word_cells(14, 19);        safe_delay(120);
-      esc_word_cells(14, 19, false); safe_delay(45);
-      esc_word_cells(14, 19);
+      esc_word_cells(ESC_WORD_NEON_FROM, ESC_WORD_NEON_TO, false); safe_delay(70);
+      esc_word_cells(ESC_WORD_NEON_FROM, ESC_WORD_NEON_TO);        safe_delay(120);
+      esc_word_cells(ESC_WORD_NEON_FROM, ESC_WORD_NEON_TO, false); safe_delay(45);
+      esc_word_cells(ESC_WORD_NEON_FROM, ESC_WORD_NEON_TO);
       safe_delay(250);
 
       // Tagline, website, firmware version
@@ -746,7 +750,7 @@ void MarlinUI::clear_lcd() { lcd.clear(); }
   // Returns false when the wordmark isn't built in (boot logo disabled).
   bool esc_lcd_wordmark(char * const top, char * const bot) {
     #if ENABLED(ESCALOPLAB_LOGO)
-      for (uint8_t i = 0; i < 8; ++i) esc_glyph(i, esc_font[i]);
+      for (uint8_t i = 0; i < 8; ++i) esc_glyph(i, i == 4 ? esc_font_4 : esc_font[i]);
       for (uint8_t i = 0; i < 20; ++i) {
         top[i] = char(pgm_read_byte(&esc_word_top[i]));
         bot[i] = char(pgm_read_byte(&esc_word_bot[i]));
@@ -1126,7 +1130,7 @@ void MarlinUI::draw_status_message(const bool blink) {
    *  Idle      |n205/210  b 60/60   |   n = hotend, b = bed (icons animate while heating)
    *            |X 105 Y 105 Z  10.00|
    *            |f  0%  >100%  c--:--|   f = fan (spins), > = speed, c = clock
-   *            |Escaloplab Ready.   |
+   *            |TripleF3D Ready.    |
    *
    *  Printing  |n205/210  b 60/60   |
    *            |#######=------- 48% |   75-pixel progress bar

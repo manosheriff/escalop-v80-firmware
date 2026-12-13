@@ -1103,7 +1103,8 @@ void GcodeSuite::process_parsed_command(const bool no_ok/*=false*/) {
       #endif
 
       #if ENABLED(ESCALOPLAB_WIFI)
-        case 9100 ... 9110: escWifi.gcode(parser.codenum, parser.string_arg); break; // M9100-M9110: Escaloplab Wi-Fi (ESP-01)
+        case 9100 ... 9110: escWifi.gcode(parser.codenum, parser.string_arg); break; // M9100-M9110: TripleF3D Wi-Fi (ESP-01)
+        case 9120: escWifi.M9120(parser.string_arg); break;                              // M9120: Wi-Fi buttons on the touch screen
       #endif
 
       default: parser.unknown_command_warning(); break;

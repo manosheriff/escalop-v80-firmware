@@ -35,3 +35,10 @@ Build them all locally: `python escaloplab/build_variants.py` (or name some: `..
 in `escaloplab/out/`.
 
 Remember the slicer: a printer with another bed size or drive needs the matching Escalop Workshop printer profile.
+
+## Screen (1.9.0)
+
+From 1.9.0 every build is for the BTT TFT24 V1.1 touch screen (`TRIPLEF3D_TFT24` in Configuration.h): touch screen
+serial on D18/D19, Z endstop on the Y-MAX plug (D15). A printer that still has the 20x4 text screen needs a printer
+file that includes `../variants/parts/lcd2004.h` after its variant; without one, the Wi-Fi module would install the
+TFT24 firmware and the printer's Z endstop would stop working.

@@ -1,5 +1,5 @@
 /**
- * Escaloplab v80 Wi-Fi: LCD screens (20x4)
+ * TripleF3D v80 Wi-Fi: LCD screens (20x4 text LCD, or the 128x64 graphic screen of the BTT TFT24 in Marlin mode)
  *
  *   Main menu > Wi-Fi       status, Choose network (scan > list > password > connect),
  *                           Set up with phone, Forget Wi-Fi, serial number
@@ -8,7 +8,11 @@
  *                           update result, notices
  *
  * Menus are Marlin menus like the rest; the full-screen pages are drawn directly
- * (every row padded to 20 columns, so they never need a clear).
+ * (every row padded to the full width, so they never need a clear).
+ *
+ * Graphic screen: Marlin draws it in horizontal bands and calls the page once per band, so a page
+ * draws everything on every call (draw_now() is always true) and its logic must be safe to repeat.
+ * The 4 text rows are spread over the 64 pixels; buttons and the picked character are inverted.
  */
 #include "../../inc/MarlinConfigPre.h"
 
@@ -19,8 +23,15 @@
 #include "../../feature/escaloplab_wifi.h"
 #include "../../sd/cardreader.h"
 #include "../../MarlinCore.h"
+#if ENABLED(HOST_STATUS_NOTIFICATIONS)
+  #include "../../feature/host_actions.h"
+#endif
 
-void esc_lcd_glyph(const uint8_t slot, const uint8_t * const pgm);   // marlinui_HD44780.cpp
+#if HAS_MARLINUI_U8GLIB
+  #include "../dogm/marlinui_DOGM.h"
+#else
+  void esc_lcd_glyph(const uint8_t slot, const uint8_t * const pgm);   // marlinui_HD44780.cpp
+#endif
 
 #define W LCD_WIDTH
 
@@ -57,16 +68,58 @@ namespace EscWifiUI {
 
   static void keep_calling() { ui.refresh(LCDVIEW_CALL_NO_REDRAW); }    // for timeouts and animation
 
+  // Whether the page should draw now (text LCD: only when something changed)
+  static bool draw_now() {
+    #if HAS_MARLINUI_U8GLIB
+      dirty = false;
+      return true;
+    #else
+      if (!dirty) return false;
+      dirty = false;
+      return true;
+    #endif
+  }
+
+  // Graphic screen: columns [inv_c0, inv_c1) of row inv_r are drawn white on black (a button, the picked character)
+  static uint8_t inv_r = 0xFF, inv_c0, inv_c1;
+  static void invert(const uint8_t r, const uint8_t c0, const uint8_t c1) { inv_r = r; inv_c0 = c0; inv_c1 = c1; }
+
+  #if HAS_MARLINUI_U8GLIB
+    #define ROW_BASE(r) (13 + (r) * 15)             // text baselines 13, 28, 43, 58
+    static void at(const uint8_t c, const uint8_t r) { lcd_moveto(LCD_COL_X(c) + 1, ROW_BASE(r)); }
+    static bool inverted(const uint8_t r, const uint8_t c) { return r == inv_r && c >= inv_c0 && c < inv_c1; }
+    // One cell: a character, or (codes below PG_COUNT, see the password editor) a 5x8 bitmap
+    static void put_cell(const uint8_t r, const uint8_t c, const uint8_t ch, const uint8_t (*bitmaps)[8]=nullptr, const uint8_t nbitmaps=0) {
+      const u8g_uint_t x = LCD_COL_X(c) + 1, y = ROW_BASE(r);
+      const bool inv = inverted(r, c);
+      if (inv) { u8g.setColorIndex(1); u8g.drawBox(x - 1, y - 10, MENU_FONT_WIDTH, 13); u8g.setColorIndex(0); }
+      if (ch < nbitmaps) {
+        for (uint8_t py = 0; py < 8; ++py) {
+          const uint8_t bits = pgm_read_byte(&bitmaps[ch][py]);
+          for (uint8_t px = 0; px < 5; ++px) if (TEST(bits, 4 - px)) u8g.drawPixel(x + px, y - 8 + py);
+        }
+      }
+      else if (ch != ' ') { lcd_moveto(x, y); lcd_put_lchar(lchar_t(ch)); }
+      if (inv) u8g.setColorIndex(1);
+    }
+  #else
+    static void at(const uint8_t c, const uint8_t r) { lcd_moveto(c, r); }
+  #endif
+
   // A whole row from RAM or PROGMEM text, padded to the full width
   static void put_row(const uint8_t r, const char * const s, const bool pgm, const bool center) {
     uint8_t n = s ? (pgm ? strlen_P(s) : strlen(s)) : 0;
     NOMORE(n, W);
     const uint8_t c0 = center ? (W - n) / 2 : 0;
-    lcd_moveto(0, r);
+    at(0, r);
     for (uint8_t c = 0; c < W; ++c) {
       char ch = ' ';
       if (c >= c0 && c < c0 + n) ch = pgm ? char(pgm_read_byte(&s[c - c0])) : s[c - c0];
-      lcd_put_lchar(lchar_t(uint8_t(ch)));
+      #if HAS_MARLINUI_U8GLIB
+        put_cell(r, c, uint8_t(ch));
+      #else
+        lcd_put_lchar(lchar_t(uint8_t(ch)));
+      #endif
     }
   }
   static void row_P(const uint8_t r, PGM_P s, const bool center=true)        { put_row(r, s, true, center); }
@@ -150,6 +203,7 @@ namespace EscWifiUI {
 
   static void show_message(PGM_P text, const char * const arg, const After after, const uint8_t timeout_s=0, PGM_P then=nullptr) {
     expand(text, arg);
+    TERN_(HOST_STATUS_NOTIFICATIONS, hostui.notify(txt));   // also on the touch screen (Touch mode)
     msg_then = then;
     msg_until = timeout_s ? millis() + timeout_s * 1000UL : 0;
     if (ui.currentScreen == screen_message) {   // replace the message on screen; keep where it returns to
@@ -171,10 +225,15 @@ namespace EscWifiUI {
       msg_until = 0;
       dirty = true;
     }
-    if (dirty) {
-      dirty = false;
+    if (draw_now()) {
       draw_wrapped(3);
-      row_P(3, PSTR("[ OK ]"));
+      #if HAS_MARLINUI_U8GLIB
+        invert(3, (W - 6) / 2, (W - 6) / 2 + 6);
+        row_P(3, PSTR("  OK  "));
+        invert(0xFF, 0, 0);
+      #else
+        row_P(3, PSTR("[ OK ]"));
+      #endif
     }
     keep_calling();
   }
@@ -206,15 +265,22 @@ namespace EscWifiUI {
       if (f) f(); else ui.return_to_status();
       return;
     }
-    if (dirty) {
-      dirty = false;
+    if (draw_now()) {
       draw_wrapped(3);
       char line[W + 1];
       memset(line, ' ', W); line[W] = '\0';
       const uint8_t ly = strlen_P(ch_yes), ln = strlen_P(ch_no), rn = W - 2 - ln;
-      line[0] = ch_sel ? '[' : ' ';  memcpy_P(&line[1], ch_yes, ly);       line[1 + ly] = ch_sel ? ']' : ' ';
-      line[rn] = ch_sel ? ' ' : '['; memcpy_P(&line[rn + 1], ch_no, ln);   line[W - 1]  = ch_sel ? ' ' : ']';
-      row(3, line, false);
+      memcpy_P(&line[1], ch_yes, ly);
+      memcpy_P(&line[rn + 1], ch_no, ln);
+      #if HAS_MARLINUI_U8GLIB
+        if (ch_sel) invert(3, 0, ly + 2); else invert(3, rn, W);   // the picked button, white on black
+        row(3, line, false);
+        invert(0xFF, 0, 0);
+      #else
+        line[0] = ch_sel ? '[' : ' ';  line[1 + ly] = ch_sel ? ']' : ' ';
+        line[rn] = ch_sel ? ' ' : '['; line[W - 1]  = ch_sel ? ' ' : ']';
+        row(3, line, false);
+      #endif
     }
   }
 
@@ -237,8 +303,7 @@ namespace EscWifiUI {
       if (ap_from_boot) ui.goto_previous_screen(); else ui.goto_screen(menu_escalop_wifi);
       return;
     }
-    if (dirty) {
-      dirty = false;
+    if (draw_now()) {
       row_P(0, PSTR("Wi-Fi setup"));
       row_P(1, PSTR("On your phone join:"));
       if (escWifi.state == EscWifi::W_AP && escWifi.ap_name[0]) row(2, escWifi.ap_name);
@@ -268,8 +333,7 @@ namespace EscWifiUI {
       return show_message(escWifi.heard ? PSTR("No answer from the Wi-Fi module") : PSTR("No Wi-Fi module found"), nullptr, A_WIFI);
     if (ui.use_click()) return ui.goto_screen(menu_escalop_wifi);
     uint8_t d;
-    if (dots_changed(d) || dirty) {
-      dirty = false;
+    if (dots_changed(d) | draw_now()) {
       row(0, nullptr);
       row_P(1, PSTR("Searching for"));
       row_dots(2, PSTR("Wi-Fi networks"), d);
@@ -278,7 +342,7 @@ namespace EscWifiUI {
     keep_calling();
   }
 
-  static const PROGMEM uint8_t g_lock[8] = { B01110, B10001, B10001, B11111, B11011, B11011, B11111, B00000 };
+  [[maybe_unused]] static const PROGMEM uint8_t g_lock[8] = { B01110, B10001, B10001, B11111, B11011, B11011, B11111, B00000 };
 
   static uint8_t join_index, join_seq;
   static char pass[ESC_WIFI_PASS_LEN + 1];
@@ -297,7 +361,12 @@ namespace EscWifiUI {
 
   // Networks as received (strongest first), with a lock on secured ones
   static void menu_networks() {
-    if (ui.screen_changed) esc_lcd_glyph(LCD_STR_REFRESH[0], g_lock);   // that slot is only used by the SD menu
+    #if HAS_MARLINUI_U8GLIB
+      constexpr char lock_char = '*';               // the graphic font has no lock
+    #else
+      if (ui.screen_changed) esc_lcd_glyph(LCD_STR_REFRESH[0], g_lock);   // that slot is only used by the SD menu
+      constexpr char lock_char = LCD_STR_REFRESH[0];
+    #endif
     START_MENU();
     ACTION_ITEM_F(GET_TEXT_F(MSG_BACK), []{ ui.goto_screen(menu_escalop_wifi); });
     for (uint8_t i = 0; i < escWifi.scan_count; ++i) {
@@ -307,7 +376,7 @@ namespace EscWifiUI {
       const uint8_t n = _MIN(strlen(net.name), uint8_t(W - 4));
       memcpy(lbl, net.name, n);
       lbl[n] = '\0';
-      if (net.lock) { lbl[n] = ' '; lbl[n + 1] = LCD_STR_REFRESH[0]; lbl[n + 2] = '\0'; }
+      if (net.lock) { lbl[n] = ' '; lbl[n + 1] = lock_char; lbl[n + 2] = '\0'; }
       ACTION_ITEM_N_S_F(i, lbl, F("$"), pick_network);
     }
     END_MENU();
@@ -348,7 +417,11 @@ namespace EscWifiUI {
   }
 
   static uint8_t show_char(const char c) {           // what to put on the LCD for a password character
-    return c == ' ' ? PG_SPACE : c == '\\' ? PG_BSLASH : c == '~' ? PG_TILDE : uint8_t(c);
+    #if HAS_MARLINUI_U8GLIB
+      return c == ' ' ? PG_SPACE : uint8_t(c);       // the graphic font has '\\' and '~'
+    #else
+      return c == ' ' ? PG_SPACE : c == '\\' ? PG_BSLASH : c == '~' ? PG_TILDE : uint8_t(c);
+    #endif
   }
 
   static uint8_t item_cell(const uint8_t i) {
@@ -356,13 +429,17 @@ namespace EscWifiUI {
   }
 
   static void draw_cells(const uint8_t r, const uint8_t * const cells) {
-    lcd_moveto(0, r);
-    for (uint8_t c = 0; c < W; ++c) lcd_put_lchar(lchar_t(cells[c]));
+    #if HAS_MARLINUI_U8GLIB
+      for (uint8_t c = 0; c < W; ++c) put_cell(r, c, cells[c], pw_glyphs, PG_COUNT);
+    #else
+      at(0, r);
+      for (uint8_t c = 0; c < W; ++c) lcd_put_lchar(lchar_t(cells[c]));
+    #endif
   }
 
   static void screen_password() {
     if (entered()) {
-      for (uint8_t i = 0; i < PG_COUNT; ++i) esc_lcd_glyph(i, pw_glyphs[i]);
+      TERN(HAS_MARLINUI_U8GLIB, NOOP, for (uint8_t i = 0; i < PG_COUNT; ++i) esc_lcd_glyph(i, pw_glyphs[i]));
       ui.encoderPosition = 0;
     }
     ui.encoder_direction_menus();
@@ -390,8 +467,7 @@ namespace EscWifiUI {
     const bool blink = (millis() / 500) & 1;
     if (blink != last_blink) { last_blink = blink; dirty = true; }
 
-    if (dirty) {
-      dirty = false;
+    if (draw_now()) {
       uint8_t cells[W];
       const uint8_t len = strlen(pass);
 
@@ -412,13 +488,15 @@ namespace EscWifiUI {
       }
       draw_cells(1, cells);
 
-      // Row 2: the strip, current item in brackets at column 10
-      //   columns 0-8: items -9..-1, 9: '[', 10: current, 11: ']', 12-19: items +1..+8
+      // Row 2: the strip, current item in brackets at column 10 (graphic screen: also inverted)
+      //   columns 0-8: items -9..-1, 9: '[', 10: current, 11: ']', 12-: items +1..
       for (uint8_t c = 0; c < W; ++c) {
         const int8_t off = c < 9 ? int8_t(c) - 9 : c == 10 ? 0 : int8_t(c) - 11;
         cells[c] = c == 9 ? '[' : c == 11 ? ']' : item_cell((int16_t(pick) + off + PW_ITEMS) % PW_ITEMS);
       }
+      invert(2, 10, 11);
       draw_cells(2, cells);
+      invert(0xFF, 0, 0);
 
       // Row 3: what a click does, and the length
       char line[W + 1];
@@ -459,8 +537,7 @@ namespace EscWifiUI {
     }
     if (ELAPSED(millis(), t0 + 45000UL)) return show_message(PSTR("No answer from the Wi-Fi module"), nullptr, A_WIFI);
     uint8_t d;
-    if (dots_changed(d) || dirty) {
-      dirty = false;
+    if (dots_changed(d) | draw_now()) {
       row(0, nullptr);
       row_P(1, PSTR("Connecting to"));
       row(2, escWifi.nets[join_index].name);
@@ -524,8 +601,7 @@ namespace EscWifiUI {
     if (waited > 120000UL) return show_message(PSTR("No answer from the Wi-Fi module"), nullptr, A_FIRMWARE);
     if (ui.use_click()) return ui.goto_screen(menu_escalop_firmware);
     uint8_t d;
-    if (dots_changed(d) || dirty) {
-      dirty = false;
+    if (dots_changed(d) | draw_now()) {
       row(0, nullptr);
       row_P(1, PSTR("Checking for"));
       row_dots(2, PSTR("updates"), d);
@@ -542,8 +618,7 @@ namespace EscWifiUI {
       ui.defer_status_screen(false);
       return show_message(PSTR("No answer from the Wi-Fi module"), nullptr, A_STATUS);
     }
-    if (dirty) {
-      dirty = false;
+    if (draw_now()) {
       row_P(0, PSTR("Updating over Wi-Fi"));
       row_P(1, PSTR("Don't turn off"));
       row_P(2, PSTR("the printer"));
@@ -552,7 +627,18 @@ namespace EscWifiUI {
     keep_calling();
   }
 
-  void draw_installing() {
+  // Draw from outside the screen loop (blocking transfers): the graphic screen needs its own page loop
+  static void paint(void (*fn)()) {
+    #if HAS_MARLINUI_U8GLIB
+      u8g.firstPage();
+      do { ui.set_font(FONT_MENU); u8g.setColorIndex(1); fn(); } while (u8g.nextPage());
+      ui.drawing_screen = false;                  // Marlin starts its next frame from the top
+    #else
+      fn();
+    #endif
+  }
+
+  static void draw_installing_page() {
     // The board restarts into its bootloader to install: nothing drives the screen until the new firmware starts,
     // so it keeps this text or shows blocks. Say so beforehand.
     row_P(0, PSTR("Installing firmware"));
@@ -560,6 +646,7 @@ namespace EscWifiUI {
     row_P(2, PSTR("for about 1 minute"));
     row_P(3, PSTR("Don't turn off"));
   }
+  void draw_installing() { paint(draw_installing_page); }
 
   static void screen_installing() {
     if (entered()) t0 = millis();
@@ -568,7 +655,7 @@ namespace EscWifiUI {
       ui.defer_status_screen(false);
       return show_message(PSTR("The update didn't start. The old firmware is still installed"), nullptr, A_STATUS);
     }
-    if (dirty) { dirty = false; draw_installing(); }
+    if (draw_now()) draw_installing_page();
     keep_calling();
   }
 
@@ -668,23 +755,39 @@ namespace EscWifiUI {
   //
   // Drawing from the blocking transfer loops (nothing here prints on the serial port)
   //
-  void transfer_progress(PGM_P title, const char * const name, const uint32_t done, const uint32_t total) {
-    row_P(0, title);
-    row(1, name);
+  static PGM_P tp_title;
+  static const char *tp_name;
+  static uint32_t tp_done, tp_total;
+
+  static void draw_transfer() {
+    row_P(0, tp_title);
+    row(1, tp_name);
     char line[W + 1];
-    if (total) {
-      const uint8_t pct = done >= total ? 100 : total > 1000000UL ? done / (total / 100) : done * 100 / total;
-      line[0] = '[';
-      for (uint8_t i = 0; i < W - 2; ++i) line[i + 1] = i < uint16_t(pct) * (W - 2) / 100 ? '=' : ' ';
-      line[W - 1] = ']'; line[W] = '\0';
-      row(2, line, false);
-      sprintf_P(line, PSTR("%u%%   %lu KB"), pct, (unsigned long)(done / 1024));
+    if (tp_total) {
+      const uint8_t pct = tp_done >= tp_total ? 100 : tp_total > 1000000UL ? tp_done / (tp_total / 100) : tp_done * 100 / tp_total;
+      #if HAS_MARLINUI_U8GLIB
+        // A real bar: outline and fill
+        const u8g_uint_t bx = 4, bw = LCD_PIXEL_WIDTH - 8, by = ROW_BASE(2) - 8;
+        u8g.drawFrame(bx, by, bw, 9);
+        u8g.drawBox(bx + 2, by + 2, uint16_t(pct) * (bw - 4) / 100, 5);
+      #else
+        line[0] = '[';
+        for (uint8_t i = 0; i < W - 2; ++i) line[i + 1] = i < uint16_t(pct) * (W - 2) / 100 ? '=' : ' ';
+        line[W - 1] = ']'; line[W] = '\0';
+        row(2, line, false);
+      #endif
+      sprintf_P(line, PSTR("%u%%   %lu KB"), pct, (unsigned long)(tp_done / 1024));
     }
     else {
       row(2, nullptr);
-      sprintf_P(line, PSTR("%lu KB"), (unsigned long)(done / 1024));
+      sprintf_P(line, PSTR("%lu KB"), (unsigned long)(tp_done / 1024));
     }
     row(3, line);
+  }
+
+  void transfer_progress(PGM_P title, const char * const name, const uint32_t done, const uint32_t total) {
+    tp_title = title; tp_name = name; tp_done = done; tp_total = total;
+    paint(draw_transfer);
   }
 
   void transfer_done() { ui.refresh(LCDVIEW_CLEAR_CALL_REDRAW); }

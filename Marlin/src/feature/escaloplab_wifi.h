@@ -74,6 +74,11 @@ public:
   // message to show afterwards, or nullptr after "#VALID" (the ESP-01 resets the board).
   static PGM_P send_sd_firmware(const char * const dosname, const char * const longname);
 
+  // M9120 <STATUS|HOTSPOT|FORGET|CHECK|UPDATE>: the Wi-Fi buttons of the BTT TFT24's Custom menu (Touch mode),
+  // which can't show the LCD's Wi-Fi pages. Not part of PROTOCOL.md: it only sends the same //ESC: requests
+  // as the LCD menu. Answers come back as host notifications, which the touch screen shows.
+  static void M9120(char *arg);
+
 private:
   static void M9110(char *arg);
 };

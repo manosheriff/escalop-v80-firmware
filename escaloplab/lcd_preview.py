@@ -1,4 +1,4 @@
-"""Render a preview of the Escaloplab LCD screens from the glyph data in the firmware source."""
+"""Render a preview of the TripleF3D 20x4 LCD screens from the glyph data in the firmware source."""
 import re, sys
 from PIL import Image, ImageDraw, ImageFont
 
@@ -11,6 +11,7 @@ def arr(name):
     return [rows[i:i + 8] for i in range(0, len(rows), 8)]
 
 logo, font = arr('esc_logo'), arr('esc_font')
+font[4] = arr('esc_font_4')[0]   # TRIPLE F3D uses its own slot 4
 noz, bed, fan = arr('esc_ico_nozzle'), arr('esc_ico_bed'), arr('esc_ico_fan')
 speed, bar_e, bar_f = arr('esc_ico_speed')[0], arr('esc_bar_empty')[0], arr('esc_bar_full')[0]
 degree = [0b01100, 0b10010, 0b10010, 0b01100, 0, 0, 0, 0]
@@ -55,13 +56,14 @@ for k in range(3):
     c1[(7, k + 1)] = logo[0]; c1[(11, k + 1)] = logo[4]
 
 # --- Scene 2: wordmark ---
-top = [0,2, 7,2, 0,2, 0,1, 6,None, 0,1, 0,1, 6,None, 0,1, 0,1]
-bot = [7,5, 5,4, 3,5, 0,1, 3,5, 3,4, 0,2, 3,5, 0,1, 7,4]
+N = None   # TRIPLE F3D, as esc_word_top / esc_word_bot in marlinui_HD44780.cpp
+top = [N, 2,0, 0,1, 6, 0,1, 6,N, 0,2, N, 0,2, 2,1, 0,1, N]
+bot = [N, N,6, 0,6, 6, 0,2, 3,5, 7,5, N, 0,N, 5,4, 3,4, N]
 c2 = {}
 for i in range(20):
     if top[i] is not None: c2[(i, 1)] = font[top[i]]
-    c2[(i, 2)] = font[bot[i]]
-text(c2, 4, 0, '3D PRINTERS'); text(c2, 3, 3, 'escaloplab.com')
+    if bot[i] is not None: c2[(i, 2)] = font[bot[i]]
+text(c2, 4, 0, '3D PRINTERS'); text(c2, 3, 3, 'triplef3d.com')
 
 # --- Status: idle (heating) ---
 ic = {'n': noz[1], 'b': bed[1], 'd': degree, 'f': fan[0], 's': speed, 'c': clock}
@@ -69,7 +71,7 @@ c3 = {}
 text(c3, 0, 0, 'n142/205d', ic); text(c3, 10, 0, 'b 58/60d', ic)
 text(c3, 0, 1, 'X 105 Y 105 Z  10.00')
 text(c3, 0, 2, 'f  0%  s100%  c--:--', ic)
-text(c3, 0, 3, 'Escaloplab Ready.')
+text(c3, 0, 3, 'TripleF3D Ready.')
 
 # --- Status: printing 48% ---
 ic2 = {'n': noz[0], 'b': bed[1], 'd': degree, 'f': fan[1], 'c': clock}
@@ -117,7 +119,8 @@ add({}, 200)
 cur = {}
 for i in range(20):
     if top[i] is not None: cur[(i, 1)] = font[top[i]]
-    cur[(i, 2)] = font[bot[i]]; add(cur, 45)
+    if bot[i] is not None: cur[(i, 2)] = font[bot[i]]
+    add(cur, 45)
 add(cur, 300)
 nolab = {k: v for k, v in cur.items() if k[0] < 14}
 add(nolab, 70); add(cur, 120); add(nolab, 50); add(cur, 250)

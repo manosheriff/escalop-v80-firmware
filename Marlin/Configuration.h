@@ -61,7 +61,7 @@
 // @section info
 
 // Author info of this build printed to the host during boot and M115
-#define STRING_CONFIG_H_AUTHOR "(Escaloplab)" // Who made the changes.
+#define STRING_CONFIG_H_AUTHOR "(TripleF3D)" // Who made the changes.
 //#define CUSTOM_VERSION_FILE Version.h // Path from the root directory (no quotes)
 
 /**
@@ -72,21 +72,31 @@
  *           12V PSU, MK2B heatbed + textured PEI, 20x4 Smart Controller,
  *           ESP-01 WiFi (ESP3D) on Serial3. Build volume 210 x 210 x 200.
  */
-#define ESCALOPLAB_FW_VERSION "1.8.1"   // X.Y.Z: the ESP-01 compares it numerically (release tag firmware-vX.Y.Z)
+#define ESCALOPLAB_FW_VERSION "1.9.0"   // X.Y.Z: the ESP-01 compares it numerically (release tag firmware-vX.Y.Z)
 #define ESCALOPLAB_VARIANT    ""        // "" = standard v80; a variant build sets its name (escaloplab/variants)
 #define ESCALOPLAB_VARIANT_LABEL ""     // " (300-bowden)" in a variant build: M115 shows it, Escalop Workshop reads it
-#define DETAILED_BUILD_VERSION SHORT_BUILD_VERSION " Escaloplab-" ESCALOPLAB_FW_VERSION ESCALOPLAB_VARIANT_LABEL
-#define WEBSITE_URL "escaloplab.com"
+#define DETAILED_BUILD_VERSION SHORT_BUILD_VERSION " TripleF3D-" ESCALOPLAB_FW_VERSION ESCALOPLAB_VARIANT_LABEL
+#define WEBSITE_URL "triplef3d.com"   // the company is TripleF3D since Nov 2026 (was Escaloplab)
 
-// The KILL button on the 20x4 screen restarts the printer at once (heaters and motors off, then a reset),
+// TripleF3D v1.9: the BTT TFT24 V1.1 touch screen replaces the 20x4 text LCD.
+//   Touch mode:  its own touch interface, on Serial1 = D18 (TX1) / D19 (RX1), the RAMPS Z-MIN/Z-MAX header
+//   Marlin mode: (hold the knob) a 128x64 screen drawn by this firmware, over the EXP1 + EXP2 ribbons
+//   The Z endstop moves to the Y-MAX plug (D15) to free D18/D19.
+// A printer still on the 20x4 LCD (Z endstop on Z-MIN) MUST have this off, or its Z endstop stops working:
+// its printer file (escaloplab/printers/<serial>.h) includes "../variants/parts/lcd2004.h".
+// The settings it switches are at the very end of this file, after the variant / printer file.
+#define TRIPLEF3D_TFT24
+
+// The KILL button on the screen restarts the printer at once (heaters and motors off, then a reset),
 // instead of stopping on "Printer halted - please reset"
 #define ESCALOPLAB_KILL_RESTARTS
 
-// Animated Escaloplab logo on the 20x4 LCD at power-on (marlinui_HD44780.cpp).
+// TripleF3D logo at power-on: animated on the 20x4 LCD (marlinui_HD44780.cpp); on the 128x64 screen
+// (TFT24 Marlin mode) the _Bootscreen.h logo alone, without Marlin's logo after it.
 // Disable to get the stock Marlin boot screen back.
 #define ESCALOPLAB_BOOTSCREEN
 
-// Escaloplab status screen for the 20x4 LCD: animated nozzle / bed / fan icons,
+// TripleF3D status screen for the 20x4 LCD (the 128x64 screen uses Marlin's, with the TripleF3D logo): animated nozzle / bed / fan icons,
 // a smooth pixel-accurate progress bar and print timers. Disable for the stock screen.
 #define ESCALOPLAB_STATUS_SCREEN
 
@@ -94,7 +104,7 @@
 // Wi-Fi setup from the LCD, firmware updates over Wi-Fi or from the SD card, fast uploads to the SD card.
 #define ESCALOPLAB_WIFI
 
-// Escaloplab Info screen for the 20x4 LCD: one full-screen card deck in place of the
+// TripleF3D Info screen (20x4 LCD or 128x64 screen): one full-screen card deck in place of the
 // stock "About Printer" menus. Turn the dial to flip cards, click to leave.
 #define ESCALOPLAB_INFO_SCREEN
 
@@ -103,7 +113,7 @@
 // but never in the middle of a print job (e.g. while waiting for the nozzle to heat).
 #define ESCALOPLAB_QUIET_IDLE
 
-// Piezo bed sensor (nozzle-contact probe on the Z-min plug). Leave OFF until
+// Piezo bed sensor (nozzle-contact probe on the Z endstop input, D15 / Y-MAX plug since v1.9). Leave OFF until
 // the sensor is installed. Turning it on sets up the probe, Z homing with the
 // probe, and 3x3 bilinear auto bed leveling (G29). See the notes where it is used.
 //#define ESCALOPLAB_PIEZO_PROBE
@@ -123,10 +133,10 @@
 #define SHOW_BOOTSCREEN
 
 // Show the bitmap in Marlin/_Bootscreen.h on startup.
-//#define SHOW_CUSTOM_BOOTSCREEN
+//#define SHOW_CUSTOM_BOOTSCREEN      // TripleF3D: on with TRIPLEF3D_TFT24 (end of this file)
 
 // Show the bitmap in Marlin/_Statusscreen.h on the status screen.
-//#define CUSTOM_STATUS_SCREEN_IMAGE
+//#define CUSTOM_STATUS_SCREEN_IMAGE  // TripleF3D: on with TRIPLEF3D_TFT24 (end of this file)
 
 // @section machine
 
@@ -167,11 +177,11 @@
  * Currently Ethernet (-2) is only supported on Teensy 4.1 boards.
  * :[-2, -1, 0, 1, 2, 3, 4, 5, 6, 7]
  */
-// Escaloplab v1.7: the ESP-01 now sits on Serial0 (RAMPS AUX-1, shared with USB), not on
-// Serial3 as in the old ESP3D plan, so there is no second serial port any more.
+// The ESP-01 Wi-Fi module sits on Serial0 (RAMPS AUX-1, shared with USB).
+// TripleF3D v1.9: with TRIPLEF3D_TFT24 the touch screen is SERIAL_PORT_2 (Serial1, D18/D19), set at the end of this file.
 //#define SERIAL_PORT_2 -1
 //#define BAUDRATE_2 250000   // :[2400, 9600, 19200, 38400, 57600, 115200, 250000, 500000, 1000000] Enable to override BAUDRATE
-// Escaloplab v1.7.2: the Y endstop is on the normal Y-MIN plug (D14) on every v80; Serial3 (D14/D15) is unused.
+// The Y endstop is on the normal Y-MIN plug (D14).
 
 /**
  * Select a third serial port on the board to use for communication with the host.
@@ -185,7 +195,7 @@
 //#define BLUETOOTH
 
 // Name displayed in the LCD "Ready" message and Info menu
-#define CUSTOM_MACHINE_NAME "Escaloplab"
+#define CUSTOM_MACHINE_NAME "TripleF3D"
 
 // Printer's unique ID, used by some programs to differentiate between machines.
 // Choose your own or use a service like https://www.uuidgenerator.net/version4
@@ -1179,7 +1189,7 @@
 
 // Mechanical endstop with COM to ground and NC to Signal uses "false" here (most common setup).
 #define X_MIN_ENDSTOP_INVERTING false // Set to true to invert the logic of the endstop.
-#define Y_MIN_ENDSTOP_INVERTING false // Set to true to invert the logic of the endstop.
+#define Y_MIN_ENDSTOP_INVERTING true  // TripleF3D: the Y switch reads the other way round (owner, Dec 2026)
 #define Z_MIN_ENDSTOP_INVERTING false // Set to true to invert the logic of the endstop.
 #define I_MIN_ENDSTOP_INVERTING false // Set to true to invert the logic of the endstop.
 #define J_MIN_ENDSTOP_INVERTING false // Set to true to invert the logic of the endstop.
@@ -2695,7 +2705,7 @@
 //
 // Note: Usually sold with a white PCB.
 //
-#define REPRAP_DISCOUNT_SMART_CONTROLLER
+//#define REPRAP_DISCOUNT_SMART_CONTROLLER   // TripleF3D: chosen by TRIPLEF3D_TFT24 at the end of this file
 
 //
 // GT2560 (YHCB2004) LCD Display
@@ -2853,7 +2863,7 @@
 // RepRapDiscount FULL GRAPHIC Smart Controller
 // https://reprap.org/wiki/RepRapDiscount_Full_Graphic_Smart_Controller
 //
-//#define REPRAP_DISCOUNT_FULL_GRAPHIC_SMART_CONTROLLER
+//#define REPRAP_DISCOUNT_FULL_GRAPHIC_SMART_CONTROLLER   // TripleF3D: chosen by TRIPLEF3D_TFT24 at the end of this file
 
 //
 // K.3D Full Graphic Smart Controller
@@ -3503,4 +3513,18 @@
   #define ESCALOP_VARIANT_STAGE 1
   #include "escalop_variant.h"
   #undef ESCALOP_VARIANT_STAGE
+#endif
+
+// TripleF3D: the screen hardware, after the variant / printer file so that one can turn TRIPLEF3D_TFT24 off
+#if ENABLED(TRIPLEF3D_TFT24)
+  // BTT TFT24 V1.1: Marlin mode emulates this 128x64 screen on EXP1 + EXP2 (the TFT's own SD card is not used)
+  #define REPRAP_DISCOUNT_FULL_GRAPHIC_SMART_CONTROLLER
+  #define SHOW_CUSTOM_BOOTSCREEN       // TripleF3D logo (escaloplab/make_lcd_logos.py writes _Bootscreen.h)
+  #define CUSTOM_STATUS_SCREEN_IMAGE   // TripleF3D chevrons on the status screen (_Statusscreen.h)
+  // Touch mode: Serial1 = D18 (TX1) / D19 (RX1) on the Z-MIN / Z-MAX header. The TFT's config.ini uses the same speed.
+  #define SERIAL_PORT_2 1
+  #define BAUDRATE_2 250000
+  #define Z_STOP_PIN 15                // the Z endstop moved to the Y-MAX plug (D15)
+#else
+  #define REPRAP_DISCOUNT_SMART_CONTROLLER   // the 20x4 text LCD (printers built before v1.9); Z endstop on Z-MIN (D18)
 #endif

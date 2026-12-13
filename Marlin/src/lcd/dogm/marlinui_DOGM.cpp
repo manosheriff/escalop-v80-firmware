@@ -246,7 +246,10 @@ bool MarlinUI::detected() { return true; }
 
   void MarlinUI::show_bootscreen() {
     TERN_(SHOW_CUSTOM_BOOTSCREEN, show_custom_bootscreen());
-    show_marlin_bootscreen();
+    #if NONE(ESCALOPLAB_BOOTSCREEN, SHOW_CUSTOM_BOOTSCREEN)
+      show_marlin_bootscreen();
+    #endif
+    // TripleF3D: only the TripleF3D logo, no Marlin logo after it
   }
 
   void MarlinUI::bootscreen_completion(const millis_t sofar) {

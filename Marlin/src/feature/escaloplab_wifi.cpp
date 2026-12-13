@@ -17,6 +17,9 @@
 #include "../module/motion.h"
 #include "../module/printcounter.h"
 #include "../sd/cardreader.h"
+#if ENABLED(HOST_ACTION_COMMANDS)
+  #include "host_actions.h"
+#endif
 #if ENABLED(EMERGENCY_PARSER)
   #include "e_parser.h"
 #endif
@@ -249,6 +252,11 @@ void EscWifi::gcode(const uint16_t codenum, char *arg) {
       if (!is_version(v)) break;
       strcpy(offer, v);
       offer_pending = true;
+      #if ENABLED(HOST_STATUS_NOTIFICATIONS)            // the touch screen can't show the LCD's offer page
+        char msg[64];
+        sprintf_P(msg, PSTR("Firmware %s available: Custom > Install update"), offer);
+        hostui.notify(msg);
+      #endif
     } break;
 
     case 9105: {                                        // M9105 <stage> <percent>
@@ -365,6 +373,57 @@ static bool line_is(const char * const line, PGM_P word) {   // 'word' exactly, 
 //
 // M9110 <size> <name>: fast binary upload of a print file to the SD card (PROTOCOL.md section 9)
 //
+void EscWifi::M9120(char *arg) {
+  static char empty[1];
+  char *p = arg ? arg : empty;
+  const char * const what = token(p);
+  if (!what) return;
+  char msg[64];
+  auto say = [&](PGM_P fmt, const char * const a=nullptr) {
+    sprintf_P(msg, fmt, a);
+    SERIAL_ECHOLN(msg);
+    TERN_(HOST_STATUS_NOTIFICATIONS, hostui.notify(msg));
+  };
+
+  if (!strcmp_P(what, PSTR("STATUS"))) {
+    if (!heard)                 say(PSTR("No Wi-Fi module found"));
+    else switch (state) {
+      case W_ON:   sprintf_P(msg, PSTR("Wi-Fi: %s  IP %s"), ssid, ip);
+                   SERIAL_ECHOLN(msg); TERN_(HOST_STATUS_NOTIFICATIONS, hostui.notify(msg)); break;
+      case W_AP:   say(PSTR("Wi-Fi setup: on your phone join %s"), ap_name); break;
+      case W_JOIN: say(PSTR("Wi-Fi: connecting to %s"), ssid); break;
+      default:     say(PSTR("Wi-Fi not connected")); break;
+    }
+    if (heard) send(F("STATE"));                         // fresh M9101 / M9107 for next time
+  }
+  else if (!heard)
+    say(PSTR("No Wi-Fi module found"));
+  else if (!strcmp_P(what, PSTR("HOTSPOT"))) {
+    send(F("HOTSPOT"));
+    say(PSTR("Wi-Fi setup: join the printer's hotspot on your phone"));
+  }
+  else if (!strcmp_P(what, PSTR("FORGET"))) {
+    send(F("RESETWIFI"));
+    state = W_OFF;
+    ssid[0] = ip[0] = '\0';
+    say(PSTR("Wi-Fi network forgotten"));
+  }
+  else if (!strcmp_P(what, PSTR("CHECK"))) {
+    offer_pending = false;
+    send(F("CHECK"));
+    say(PSTR("Checking for firmware updates..."));
+  }
+  else if (!strcmp_P(what, PSTR("UPDATE"))) {
+    if (!offer[0])          say(PSTR("No update offered yet: Check for updates first"));
+    else if (is_printing()) say(PSTR("Finish the print first, then install the update"));
+    else {
+      offer_pending = false;
+      send(F("UPDATE"));
+      say(PSTR("Updating to %s over Wi-Fi. Don't turn off the printer"), offer);
+    }
+  }
+}
+
 void EscWifi::M9110(char *p) {
   int32_t size;
   const bool size_ok = parse_int(token(p), size) && size >= 0;

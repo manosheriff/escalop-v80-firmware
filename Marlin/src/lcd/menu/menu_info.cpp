@@ -37,7 +37,7 @@
 #if ALL(ESCALOPLAB_INFO_SCREEN, HAS_MARLINUI_HD44780) && LCD_WIDTH >= 20 && LCD_HEIGHT >= 4
 
 /**
- * Escaloplab Info screen (20x4)
+ * TripleF3D Info screen (20x4)
  *
  * One full-screen deck of cards in place of the stock "About Printer" menus.
  * Turn the dial to flip cards, click to leave. Each new card is laid down
@@ -131,7 +131,7 @@ namespace EscInfo {
     switch (page) {
       case P_COVER: {
         put_P((W - 11) / 2, 0, PSTR("3D PRINTERS"));
-        if (!esc_lcd_wordmark(cell[1], cell[2])) put_P((W - 19) / 2, 1, PSTR("E S C A L O P L A B"));
+        if (!esc_lcd_wordmark(cell[1], cell[2])) put_P((W - 17) / 2, 1, PSTR("T R I P L E F 3 D"));
         put_P((W - (sizeof(WEBSITE_URL) - 1)) / 2, 3, PSTR(WEBSITE_URL));
         cell[3][W - 1] = '>';                       // turn the dial for more
       } break;
@@ -194,7 +194,7 @@ namespace EscInfo {
 
       case P_FIRMWARE:
         header(PSTR("FIRMWARE"));
-        row_P(1, PSTR("Escaloplab"), PSTR("v" ESCALOPLAB_FW_VERSION));
+        row_P(1, PSTR("TripleF3D"), PSTR("v" ESCALOPLAB_FW_VERSION));
         row_P(2, PSTR("Marlin"),     PSTR(SHORT_BUILD_VERSION));   // credit to the firmware this is built on
         row_P(3, PSTR("Board"),      PSTR(BOARD_INFO_NAME));
         break;
@@ -253,6 +253,202 @@ namespace EscInfo {
     }
 
     ui.refresh(LCDVIEW_CALL_NO_REDRAW);               // call back on every LCD update for the animation
+  }
+
+} // EscInfo
+
+void menu_info() { EscInfo::screen(); }
+
+#elif ALL(ESCALOPLAB_INFO_SCREEN, HAS_MARLINUI_U8GLIB)
+
+/**
+ * TripleF3D Info screen, 128x64 (the BTT TFT24 in Marlin mode)
+ *
+ * The same deck of cards as on the 20x4 LCD, drawn in pixels. Turn the dial to flip cards, click to leave.
+ * A new card is wiped in from the left, with a bright edge running across.
+ *
+ *   Cover:  "3D PRINTERS", the TripleF3D logo, the website
+ *   Others: a white title bar (title + page dots), then three rows with icons or labels and values
+ */
+
+#include "../dogm/marlinui_DOGM.h"
+#include "../dogm/esc_logo_info.h"
+#include "../../module/temperature.h"
+#include "../../module/planner.h"
+#include "../../libs/duration_t.h"
+#if ENABLED(ESCALOPLAB_WIFI)
+  #include "../../feature/escaloplab_wifi.h"
+#endif
+
+namespace EscInfo {
+
+  enum : uint8_t { P_COVER, P_LIVE, P_MACHINE, P_MOTION,
+    #if ENABLED(ESCALOPLAB_WIFI)
+      P_WIFI,
+    #endif
+    P_FIRMWARE, PAGES };
+
+  // 5x8 icons, 5 bits per row
+  enum : uint8_t { I_NOZ, I_BED, I_CLOCK, I_WARN };
+  static const PROGMEM uint8_t icons[4][8] = {
+    { B11111, B11111, B01110, B11111, B11111, B01110, B00100, B00000 },   // hotend
+    { B01001, B10010, B01001, B00000, B11111, B11111, B10001, B00000 },   // bed
+    { B00000, B01110, B10011, B10101, B10001, B01110, B00000, B00000 },   // clock
+    { B00100, B01110, B01010, B11011, B11111, B11011, B11111, B00000 }    // warning: sensor missing
+  };
+
+  constexpr u8g_uint_t ROW_Y[3] = { 26, 41, 56 };   // baselines of the three content rows
+  static uint8_t page;
+  static u8g_uint_t wipe;                             // the new card is shown up to this x (128 = all)
+
+  static void icon(const u8g_uint_t x, const u8g_uint_t base, const uint8_t i) {
+    for (uint8_t py = 0; py < 8; ++py) {
+      const uint8_t bits = pgm_read_byte(&icons[i][py]);
+      for (uint8_t px = 0; px < 5; ++px) if (TEST(bits, 4 - px)) u8g.drawPixel(x + px, base - 7 + py);
+    }
+  }
+
+  static void text(const u8g_uint_t x, const u8g_uint_t y, const char * const s) { lcd_moveto(x, y); lcd_put_u8str(s); }
+  static void text_P(const u8g_uint_t x, const u8g_uint_t y, PGM_P const s) { lcd_moveto(x, y); lcd_put_u8str_P(s); }
+  static void right(const u8g_uint_t y, const char * const s) { text(LCD_PIXEL_WIDTH - 1 - strlen(s) * MENU_FONT_WIDTH, y, s); }
+
+  // Label at the left (after an optional icon), value flush right
+  static void row(const uint8_t r, PGM_P label, const char * const value) { text_P(10, ROW_Y[r], label); right(ROW_Y[r], value); }
+  static void row_P(const uint8_t r, PGM_P label, PGM_P value) { char buf[22]; strncpy_P(buf, value, 21); buf[21] = '\0'; row(r, label, buf); }
+
+  static void header(PGM_P title) {
+    u8g.drawBox(0, 0, LCD_PIXEL_WIDTH, 12);
+    u8g.setColorIndex(0);
+    text_P(3, 9, title);
+    for (uint8_t i = 0; i < PAGES; ++i) {             // page dots: a pill for this card, a dot for the others
+      const u8g_uint_t x = LCD_PIXEL_WIDTH - 4 - (PAGES - i) * 7;
+      if (i == page) u8g.drawBox(x, 4, 6, 4); else u8g.drawBox(x + 2, 5, 2, 2);
+    }
+    u8g.setColorIndex(1);
+  }
+
+  static void fmt1(char * const buf, const float v) {
+    const long t = lroundf(v * 10);
+    sprintf_P(buf, PSTR("%ld.%ld"), t / 10, t % 10);
+  }
+
+  static bool heater(char * const buf, const celsius_t now, const celsius_t target) {
+    if (now < 0) { strcpy_P(buf, PSTR("NO SENSOR")); return false; }
+    if (target > 0) sprintf_P(buf, PSTR("%d/%d" LCD_STR_DEGREE "C"), int(now), int(target));
+    else            sprintf_P(buf, PSTR("%d" LCD_STR_DEGREE "C off"), int(now));
+    return true;
+  }
+
+  static void draw_card() {
+    char buf[22];
+    switch (page) {
+      case P_COVER: {
+        text_P((LCD_PIXEL_WIDTH - 11 * MENU_FONT_WIDTH) / 2, 9, PSTR("3D PRINTERS"));
+        u8g.drawBitmapP((LCD_PIXEL_WIDTH - ESC_LOGO_WIDE_W) / 2, 15, ESC_LOGO_WIDE_BYTES, ESC_LOGO_WIDE_H, esc_logo_wide_bmp);
+        text_P((LCD_PIXEL_WIDTH - (sizeof(WEBSITE_URL) - 1) * MENU_FONT_WIDTH) / 2, 50, PSTR(WEBSITE_URL));
+        for (uint8_t i = 0; i < PAGES; ++i) {         // page dots along the bottom
+          const u8g_uint_t x = (LCD_PIXEL_WIDTH - PAGES * 7) / 2 + i * 7;
+          if (i == page) u8g.drawBox(x, 58, 6, 4); else u8g.drawBox(x + 2, 59, 2, 2);
+        }
+        text_P(LCD_PIXEL_WIDTH - 1 - MENU_FONT_WIDTH, 62, PSTR(">"));   // turn the dial for more
+      } break;
+
+      case P_LIVE: {
+        header(PSTR("LIVE"));
+        const bool blink = ui.get_blink();
+        bool ok = heater(buf, thermalManager.wholeDegHotend(0), thermalManager.degTargetHotend(0));
+        if (ok || blink) icon(1, ROW_Y[0], ok ? I_NOZ : I_WARN);
+        row(0, PSTR("Hotend"), buf);
+        #if HAS_HEATED_BED
+          ok = heater(buf, thermalManager.wholeDegBed(), thermalManager.degTargetBed());
+          if (ok || blink) icon(1, ROW_Y[1], ok ? I_BED : I_WARN);
+          row(1, PSTR("Bed"), buf);
+        #endif
+        const duration_t up = millis() / 1000UL;
+        up.toDigital(buf, up.day() > 0);
+        icon(1, ROW_Y[2], I_CLOCK);
+        row(2, PSTR("Powered on"), buf);
+      } break;
+
+      case P_MACHINE:
+        header(PSTR("MACHINE"));
+        row_P(0, PSTR("Build"),  PSTR(STRINGIFY(X_BED_SIZE) "x" STRINGIFY(Y_BED_SIZE) "x" STRINGIFY(Z_MAX_POS)));
+        row_P(1, PSTR("Hotend"), PSTR("E3D V6"));
+        row_P(2, PSTR("Bed"),    PSTR("MK2B + PEI"));
+        break;
+
+      case P_MOTION: {
+        header(PSTR("STEPS / MM"));
+        const float * const spm = planner.settings.axis_steps_per_mm;
+        text_P(4, ROW_Y[0], PSTR("X")); fmt1(buf, spm[X_AXIS]); text(58 - strlen(buf) * MENU_FONT_WIDTH, ROW_Y[0], buf);
+        text_P(70, ROW_Y[0], PSTR("Y")); fmt1(buf, spm[Y_AXIS]); right(ROW_Y[0], buf);
+        text_P(4, ROW_Y[1], PSTR("Z")); fmt1(buf, spm[Z_AXIS]); text(58 - strlen(buf) * MENU_FONT_WIDTH, ROW_Y[1], buf);
+        text_P(70, ROW_Y[1], PSTR("E")); fmt1(buf, spm[E_AXIS]); right(ROW_Y[1], buf);
+        u8g.drawHLine(4, ROW_Y[1] + 4, LCD_PIXEL_WIDTH - 8);
+        #ifdef ESCALOPLAB_MICROSTEP_INFO
+          text_P(4, ROW_Y[2], PSTR(ESCALOPLAB_MICROSTEP_INFO));
+        #endif
+      } break;
+
+      #if ENABLED(ESCALOPLAB_WIFI)
+        case P_WIFI: {
+          header(PSTR("WI-FI"));
+          PGM_P st;
+          if (!escWifi.heard) st = PSTR("No module");
+          else switch (escWifi.state) {
+            case EscWifi::W_ON:   st = PSTR("Connected");     break;
+            case EscWifi::W_AP:   st = PSTR("Setup hotspot"); break;
+            case EscWifi::W_JOIN: st = PSTR("Connecting");    break;
+            default:              st = PSTR("Not connected"); break;
+          }
+          row_P(0, PSTR("Wi-Fi"), st);
+          if (escWifi.state == EscWifi::W_ON && escWifi.ip[0]) row(1, PSTR("IP"), escWifi.ip);
+          else if (escWifi.state == EscWifi::W_AP && escWifi.ap_name[0]) row(1, PSTR("Join"), escWifi.ap_name);
+          if (!escWifi.serial[0])            row_P(2, PSTR("Serial"), PSTR("unknown"));
+          else if (escWifi.serial[0] == '-') row_P(2, PSTR("Serial"), PSTR("not registered"));
+          else                               row(2, PSTR("Serial"), escWifi.serial);
+        } break;
+      #endif
+
+      case P_FIRMWARE:
+        header(PSTR("FIRMWARE"));
+        row_P(0, PSTR("TripleF3D"), PSTR("v" ESCALOPLAB_FW_VERSION));
+        row_P(1, PSTR("Marlin"),    PSTR(SHORT_BUILD_VERSION));   // credit to the firmware this is built on
+        row_P(2, PSTR("Board"),     PSTR(BOARD_INFO_NAME));
+        break;
+    }
+  }
+
+  void screen() {
+    ui.encoder_direction_menus();
+    ENCODER_RATE_MULTIPLY(false);
+
+    if (ui.use_click()) return ui.go_back();
+
+    if (ui.screen_changed) {                          // just arrived
+      ui.screen_changed = false;
+      ui.encoderPosition = 0;
+      page = 0xFF;
+    }
+
+    // Dial -> page, held within the deck
+    if (int32_t(ui.encoderPosition) < 0) ui.encoderPosition = 0;
+    uint8_t want = ui.encoderPosition / (ENCODER_STEPS_PER_MENU_ITEM);
+    if (want >= PAGES) { want = PAGES - 1; ui.encoderPosition = want * (ENCODER_STEPS_PER_MENU_ITEM); }
+    if (want != page) { page = want; wipe = 0; }
+
+    // Marlin draws the screen in bands, calling this once per band: advance the wipe once per frame
+    if (ui.first_page && wipe < LCD_PIXEL_WIDTH) wipe = _MIN(LCD_PIXEL_WIDTH, wipe + 32);
+
+    draw_card();
+    if (wipe < LCD_PIXEL_WIDTH) {                     // not yet uncovered: blank, with a bright edge
+      u8g.setColorIndex(0);
+      u8g.drawBox(wipe, 0, LCD_PIXEL_WIDTH - wipe, LCD_PIXEL_HEIGHT);
+      u8g.setColorIndex(1);
+      u8g.drawBox(wipe, 0, 2, LCD_PIXEL_HEIGHT);
+    }
+
+    ui.refresh(LCDVIEW_CALL_NO_REDRAW);               // keep redrawing: the wipe, live values, the blinking warning
   }
 
 } // EscInfo
