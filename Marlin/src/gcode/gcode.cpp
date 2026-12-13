@@ -1157,6 +1157,25 @@ void GcodeSuite::process_next_command() {
     #endif
   }
 
+  #if HAS_MULTI_SERIAL
+    // TripleF3D 1.9.1: every source keeps its own G90/G91 and M82/M83 mode, so the touch screen (Serial1), the
+    // Wi-Fi module / USB (Serial0) and SD prints or menu commands (no port) can't change each other's moves.
+    // Slot 0 = no port (SD card, menus), 1.. = serial ports.
+    {
+      static relative_t mode[NUM_SERIAL + 1];
+      static int8_t active = -1; // no slot loaded yet: the startup mode belongs to the first source
+      const int8_t slot = command.port.valid() && command.port.index < NUM_SERIAL ? command.port.index + 1 : 0;
+      if (slot != active) {
+        if (active < 0)
+          for (uint8_t i = 0; i <= NUM_SERIAL; ++i) mode[i] = axis_relative;
+        else
+          mode[active] = axis_relative;
+        axis_relative = mode[slot];
+        active = slot;
+      }
+    }
+  #endif
+
   // Parse the next command in the queue
   parser.parse(command.buffer);
   process_parsed_command();

@@ -72,7 +72,7 @@
  *           12V PSU, MK2B heatbed + textured PEI, 20x4 Smart Controller,
  *           ESP-01 WiFi (ESP3D) on Serial3. Build volume 210 x 210 x 200.
  */
-#define ESCALOPLAB_FW_VERSION "1.9.0"   // X.Y.Z: the ESP-01 compares it numerically (release tag firmware-vX.Y.Z)
+#define ESCALOPLAB_FW_VERSION "1.9.1"   // X.Y.Z: the ESP-01 compares it numerically (release tag firmware-vX.Y.Z)
 #define ESCALOPLAB_VARIANT    ""        // "" = standard v80; a variant build sets its name (escaloplab/variants)
 #define ESCALOPLAB_VARIANT_LABEL ""     // " (300-bowden)" in a variant build: M115 shows it, Escalop Workshop reads it
 #define DETAILED_BUILD_VERSION SHORT_BUILD_VERSION " TripleF3D-" ESCALOPLAB_FW_VERSION ESCALOPLAB_VARIANT_LABEL
@@ -218,9 +218,10 @@
  *          TMC5130, TMC5130_STANDALONE, TMC5160, TMC5160_STANDALONE
  * :['A4988', 'A5984', 'DRV8825', 'LV8729', 'TB6560', 'TB6600', 'TMC2100', 'TMC2130', 'TMC2130_STANDALONE', 'TMC2160', 'TMC2160_STANDALONE', 'TMC2208', 'TMC2208_STANDALONE', 'TMC2209', 'TMC2209_STANDALONE', 'TMC26X', 'TMC26X_STANDALONE', 'TMC2660', 'TMC2660_STANDALONE', 'TMC5130', 'TMC5130_STANDALONE', 'TMC5160', 'TMC5160_STANDALONE']
  */
-#define X_DRIVER_TYPE  A4988      // Escaloplab v1.8.0: every axis is on an A4988 (all 3 jumpers = 1/16).
-#define Y_DRIVER_TYPE  A4988      //   (Before 1.8.0 X, Z and E0 were DRV8825 at 1/32.)
-#define Z_DRIVER_TYPE  A4988      // Both Z motors share this driver (RAMPS dual Z header)
+#define X_DRIVER_TYPE  TMC2208_STANDALONE // TripleF3D 1.9.1: X, Y, Z on TMC2208 standalone (all 3 jumpers = 1/16,
+#define Y_DRIVER_TYPE  TMC2208_STANDALONE //   interpolated to 1/256); E0 stays A4988 at 1/16. Steps/mm unchanged.
+#define Z_DRIVER_TYPE  TMC2208_STANDALONE // Both Z motors share this driver (RAMPS dual Z header)
+                                          // (1.8.0-1.9.0: every axis A4988; before 1.8.0 X, Z, E0 DRV8825 1/32)
 //#define X2_DRIVER_TYPE A4988
 //#define Y2_DRIVER_TYPE A4988
 //#define Z2_DRIVER_TYPE A4988
@@ -1257,8 +1258,8 @@
 // Escaloplab: X/Y were 160 (confirmed) on DRV8825 at 1/32; on A4988 at 1/16 that halves to 80.
 // Z: T8 screw with 8 mm lead, 800 at 1/32 -> 400 at 1/16. E: 186 at 1/32 -> 93. To refine: new = old x commanded / measured.
 // A printer that differs gets its own file in escaloplab/printers (e.g. 00003.h).
-#define DEFAULT_AXIS_STEPS_PER_UNIT   { 80, 80, 400, 93 }  // All A4988 at 1/16: GT2 20T belts 80, T8 lead screw 400, gearless MK8 93
-#define ESCALOPLAB_MICROSTEP_INFO     "X Y Z E  1/16 A4988"   // Shown on the Info screen; keep in step with the drivers
+#define DEFAULT_AXIS_STEPS_PER_UNIT   { 80, 80, 400, 93 }  // All at 1/16 (XYZ TMC2208, E A4988): GT2 20T belts 80, T8 lead screw 400, gearless MK8 93
+#define ESCALOPLAB_MICROSTEP_INFO     "XYZ TMC2208 E A4988"   // Shown on the Info screen; keep in step with the drivers
 // 1.8.0 halved every step value (DRV8825 1/32 -> A4988 1/16). Printers keep their old steps in their saved
 // settings, which would win and make every move twice too long, so the firmware's steps always win now.
 #define ESCALOP_FIRMWARE_STEPS
@@ -1753,9 +1754,9 @@
 // @section motion
 
 // Invert the stepper direction. Change (or reverse the motor connector) if an axis goes the wrong way.
-#define INVERT_X_DIR false
-#define INVERT_Y_DIR true
-#define INVERT_Z_DIR false
+#define INVERT_X_DIR true   // TripleF3D 1.9.1: flipped for the TMC2208s, which turn the other way round from an A4988
+#define INVERT_Y_DIR false  //   (on A4988: X false, Y true, Z false)
+#define INVERT_Z_DIR true
 //#define INVERT_I_DIR false
 //#define INVERT_J_DIR false
 //#define INVERT_K_DIR false
