@@ -2437,9 +2437,7 @@
   // of dropped bytes after a file transfer to SD.
   //#define SERIAL_STATS_DROPPED_RX
   // TripleF3D 1.9.15: count receive errors (shown after each Wi-Fi transfer, see M9110)
-  #define SERIAL_STATS_DROPPED_RX
-  #define SERIAL_STATS_RX_BUFFER_OVERRUNS
-  #define SERIAL_STATS_RX_FRAMING_ERRORS
+  #define SERIAL_STATS_RX_BUFFER_OVERRUNS   // 1.9.17: only this one (each counter costs time in the receive interrupt)
 #endif
 
 // Monitor RX buffer usage

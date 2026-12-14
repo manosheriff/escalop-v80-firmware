@@ -803,6 +803,10 @@ void idle(const bool no_stepper_sleep/*=false*/) {
   // Bed Distance Sensor task
   TERN_(BD_SENSOR, bdl.process());
 
+  #if ALL(EMERGENCY_PARSER, HOST_PROMPT_SUPPORT)   // TripleF3D: an M876 answer seen by the receive interrupt
+    if (const uint8_t r = emergency_parser.M876_pending) { emergency_parser.M876_pending = 0; hostui.handle_response(r - 1); }
+  #endif
+
   // Core Marlin activities
   manage_inactivity(no_stepper_sleep);
 

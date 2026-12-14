@@ -85,6 +85,7 @@ public:
 
   #if ENABLED(HOST_PROMPT_SUPPORT)
     static uint8_t M876_reason;
+    static volatile uint8_t M876_pending;   // TripleF3D: reason + 1, handled by idle()
   #endif
 
   EmergencyParser() { enable(); }
@@ -219,7 +220,9 @@ public:
               case EP_M524: sd_abort_by_M524 = true; break;
             #endif
             #if ENABLED(HOST_PROMPT_SUPPORT)
-              case EP_M876SN: hostui.handle_response(M876_reason); break;
+              // TripleF3D 1.9.17: no function call here. A call in this receive interrupt made it save all registers on
+              // every byte, too slow for the ESP-01 at 1 Mbaud (Wi-Fi uploads lost ~20% of bytes). idle() answers it.
+              case EP_M876SN: M876_pending = M876_reason + 1; break;
             #endif
             #if ENABLED(REALTIME_REPORTING_COMMANDS)
               case EP_GRBL_STATUS: report_current_position_moving(); break;
