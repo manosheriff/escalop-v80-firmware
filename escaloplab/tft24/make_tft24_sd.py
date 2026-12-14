@@ -1,8 +1,8 @@
 """
 TripleF3D SD card package for the BTT TFT24 V1.1 touch screen (Touch mode).
 
-The touch interface is BTT's TouchScreenFirmware (GPL) with TripleF3D's Network menu added (Wi-Fi status, choose a
-network and type its password, phone setup, firmware updates): triplef3d-network.patch next to this file, applied to
+The touch interface is BTT's TouchScreenFirmware (GPL) with TripleF3D's Wi-Fi and Firmware menus added (Wi-Fi status,
+choose a network and type its password, phone setup; firmware version, check for updates, install): triplef3d-network.patch next to this file, applied to
 the BTT clone and built there with PlatformIO (envs BIGTREE_TFT24_V1_1 and BIGTREE_GD_TFT24_V1_1). The rest of
 TripleF3D's look lives on the SD card and is made here:
   - the icon theme: BTT's "Hybrid Red" icons recoloured to TripleF3D (pink accent, or a printer's own colour; near-black tiles)
@@ -92,6 +92,25 @@ def network_icon(dst):
     for r in (30, 21, 12):
         d.arc([c - r * k, cy - r * k, c + r * k, cy + r * k], 225, 315, fill=(0, 0, 0), width=5 * k)
     d.ellipse([c - 4 * k, cy - 4 * k, c + 4 * k, cy + 4 * k], fill=acc)
+    im.resize((70, 70), Image.LANCZOS).save(dst, "BMP")
+
+
+def firmware_icon(dst):
+    """70x70 update icon like network_icon: a black chip with an accent arrow pointing down into it."""
+    from PIL import ImageDraw
+    k = 4
+    im = Image.new("RGB", (70 * k, 70 * k), BG)
+    d = ImageDraw.Draw(im)
+    c = 35 * k
+    d.ellipse([c - 31 * k, c - 31 * k, c + 31 * k, c + 31 * k], fill=(255, 255, 255))
+    acc = tuple(int(ACCENT[i:i + 2], 16) for i in (0, 2, 4))
+    x0, y0, x1, y1 = c - 14 * k, c + 1 * k, c + 14 * k, c + 19 * k          # the chip
+    for i in range(3):                                                       # its pins
+        px = x0 + (5 + i * 9) * k
+        d.rectangle([px - 1.5 * k, y0 - 4 * k, px + 1.5 * k, y1 + 4 * k], fill=(0, 0, 0))
+    d.rounded_rectangle([x0, y0, x1, y1], radius=3 * k, fill=(0, 0, 0))
+    d.rectangle([c - 4 * k, c - 24 * k, c + 4 * k, c - 8 * k], fill=acc)    # the arrow
+    d.polygon([(c - 11 * k, c - 9 * k), (c + 11 * k, c - 9 * k), (c, c + 2 * k)], fill=acc)
     im.resize((70, 70), Image.LANCZOS).save(dst, "BMP")
 
 
@@ -220,8 +239,9 @@ def main():
             recolor(os.path.join(src_bmp, f), dst)
         n += 1
 
-    network_icon(os.path.join(OUT, "TFT24", "bmp", "network.bmp"))   # the Network menu's icon (icon_list.inc)
-    n += 1
+    network_icon(os.path.join(OUT, "TFT24", "bmp", "network.bmp"))     # the Wi-Fi menu's icon (icon_list.inc)
+    firmware_icon(os.path.join(OUT, "TFT24", "bmp", "firmware.bmp"))   # the Firmware menu's icon
+    n += 2
 
     config(os.path.join(sd, "config.ini"), os.path.join(OUT, "config.ini"), a.bed)
     print(f"{OUT}: {', '.join(bins)}, {n} images, config.ini (bed {a.bed}, accent #{ACCENT})")

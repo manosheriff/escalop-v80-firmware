@@ -185,6 +185,10 @@ void EscWifi::boot() {
 //
 // Notices (M9108)
 //
+// TripleF3D 1.9.11: the touch screen's Firmware menu shows how the last update check went (M9120 FW)
+enum TftFw : uint8_t { FW_IDLE, FW_CHECKING, FW_OK, FW_NONET, FW_FAIL, FW_DL, FW_NEW, FW_INSTALL };
+static TftFw tft_fw = FW_IDLE;
+//
 static const char nt_nosd[]       PROGMEM = "NOSD",       tx_nosd[]       PROGMEM = "Insert the SD card to print over Wi-Fi",
                   nt_printing[]   PROGMEM = "PRINTING",   tx_printing[]   PROGMEM = "Printer is busy - can't receive a file while printing",
                   nt_uptodate[]   PROGMEM = "UPTODATE",   tx_uptodate[]   PROGMEM = "Firmware is up to date",
@@ -259,6 +263,7 @@ void EscWifi::gcode(const uint16_t codenum, char *arg) {
       if (!is_version(v)) break;
       strcpy(offer, v);
       offer_pending = true;
+      tft_fw = FW_NEW;
       #if ENABLED(HOST_STATUS_NOTIFICATIONS)            // the touch screen can't show the LCD's offer page
         char msg[64];
         sprintf_P(msg, PSTR("Firmware %s available: Custom > Install update"), offer);
@@ -277,6 +282,7 @@ void EscWifi::gcode(const uint16_t codenum, char *arg) {
       else break;
       stage = s;
       stage_pct = constrain(pct, 0, 100);
+      tft_fw = s == UP_DOWNLOAD ? FW_DL : FW_INSTALL;
       ++stage_seq;
       if (s == UP_INSTALL) {                            // The ESP-01 resets the board within 2 s
         thermalManager.disable_all_heaters();
@@ -306,6 +312,9 @@ void EscWifi::gcode(const uint16_t codenum, char *arg) {
         if (!strcmp_P(c, (PGM_P)pgm_read_ptr(&notice_codes[i]))) {
           notice = i + 1;
           ++notice_seq;
+          if (!strcmp_P(c, nt_uptodate))   tft_fw = FW_OK;
+          if (!strcmp_P(c, nt_nointernet)) tft_fw = FW_NONET;
+          if (!strcmp_P(c, nt_dlfail))     tft_fw = FW_FAIL;
           EscWifiUI::on_notice(notice);
           break;
         }
@@ -399,7 +408,18 @@ void EscWifi::M9120(char *arg) {
   //   M9120 NETS           -> TF3D:NETS <done 0|1> <count>, then TF3D:NET <index> <rssi> <lock 0|1> <name>
   //   M9120 PWC / PW <hex> -> clear / append to the password (hex of its UTF-8 bytes, in pieces: G-code lines are short)
   //   M9120 JOIN <index>   -> join network <index> of the last scan with that password
+  //   M9120 FW             -> TF3D:FW <installed> <IDLE|CHECKING|OK|NONET|FAIL|DL|NEW|INSTALL|NOMODULE> <percent> <offer|->
   static char tft_pass[ESC_WIFI_PASS_LEN + 1];
+  if (!strcmp_P(what, PSTR("FW"))) {
+    static const char fw_names[] PROGMEM = "IDLE\0CHECKING\0OK\0NONET\0FAIL\0DL\0NEW\0INSTALL";
+    PGM_P st = PSTR("NOMODULE");
+    if (heard) { st = fw_names; for (uint8_t i = 0; i < uint8_t(tft_fw); ++i) st += strlen_P(st) + 1; }
+    SERIAL_ECHOPGM("TF3D:FW " ESCALOPLAB_FW_VERSION " ");
+    serial_print_P(st);
+    SERIAL_ECHO(' '); SERIAL_ECHO(int(stage_pct));
+    SERIAL_ECHO(' '); SERIAL_ECHOLN(offer[0] ? offer : "-");
+    return;
+  }
   if (!strcmp_P(what, PSTR("INFO"))) {
     static const char st_names[] PROGMEM = "NONE\0AP\0JOIN\0ON\0OFF\0BADPW";
     PGM_P st = PSTR("NOMODULE");
@@ -477,6 +497,7 @@ void EscWifi::M9120(char *arg) {
   }
   else if (!strcmp_P(what, PSTR("CHECK"))) {
     offer_pending = false;
+    tft_fw = FW_CHECKING;
     send(F("CHECK"));
     say(PSTR("Checking for firmware updates..."));
   }

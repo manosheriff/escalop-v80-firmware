@@ -1,8 +1,8 @@
 From be28b4b0d5e99bc25999957c1adca8ce93b50296 Mon Sep 17 00:00:00 2001
 From: TripleF3D <noreply@triplef3d.com>
 Date: Mon, 14 Dec 2026 18:29:58 +0200
-Subject: [PATCH] TripleF3D: Network menu (Wi-Fi status, network list, password
- keyboard, updates)
+Subject: [PATCH 1/2] TripleF3D: Network menu (Wi-Fi status, network list,
+ password keyboard, updates)
 
 ---
  TFT/src/User/API/Mainboard_AckHandler.c |  11 +
@@ -745,6 +745,470 @@ index d051730..8d71391 100644
  #include "MarlinMode.h"
  #include "MBL.h"
  #include "MeshEditor.h"
+-- 
+2.52.0.windows.1
+
+
+From 0c3bad00d2e391f6ca8fed2fcad18ef359a9b3db Mon Sep 17 00:00:00 2001
+From: TripleF3D <noreply@triplef3d.com>
+Date: Mon, 14 Dec 2026 20:19:23 +0200
+Subject: [PATCH 2/2] TripleF3D: separate Wi-Fi and Firmware menus, real
+ printer state, update check results
+
+---
+ TFT/src/User/API/Settings.h      |   2 +-
+ TFT/src/User/API/icon_list.inc   |   1 +
+ TFT/src/User/Menu/MainPage.c     |   8 +-
+ TFT/src/User/Menu/Network.c      | 259 ++++++++++++++++++++++++-------
+ TFT/src/User/Menu/Network.h      |   3 +-
+ TFT/src/User/Menu/SettingsMenu.c |   8 +-
+ 6 files changed, 219 insertions(+), 62 deletions(-)
+
+diff --git a/TFT/src/User/API/Settings.h b/TFT/src/User/API/Settings.h
+index e23a201..c8cc79e 100644
+--- a/TFT/src/User/API/Settings.h
++++ b/TFT/src/User/API/Settings.h
+@@ -15,7 +15,7 @@ extern "C" {
+                                         // This number should match CONFIGURATION_H_VERSION in Configuration.h
+ #define CONFIG_FLASH_SIGN     20250130  // (YYYYMMDD) change if any keyword(s) in config.ini is added or removed
+ #define LANGUAGE_FLASH_SIGN   20250130  // (YYYYMMDD) change if any keyword(s) in language pack is added or removed
+-#define ICON_FLASH_SIGN       20261214  // (YYYYMMDD) change if any icon(s) is added or removed
++#define ICON_FLASH_SIGN       20261215  // (YYYYMMDD) change if any icon(s) is added or removed
+ #define FONT_FLASH_SIGN       20230821  // (YYYYMMDD) change if fonts require updating
+ 
+ #define CONFIG_CHECK_SIGN     (CONFIG_FLASH_SIGN + STRINGS_STORE_ADDR + \
+diff --git a/TFT/src/User/API/icon_list.inc b/TFT/src/User/API/icon_list.inc
+index ddb0078..0f78a6d 100644
+--- a/TFT/src/User/API/icon_list.inc
++++ b/TFT/src/User/API/icon_list.inc
+@@ -149,4 +149,5 @@ X_ICON (BRIGHTNESS)
+ X_ICON (MESH_VALID)
+ X_ICON (DELTA_CALIBRATE)
+ X_ICON (NETWORK)  // TripleF3D
++X_ICON (FIRMWARE)  // TripleF3D
+ // After changing/adding/removing an icon, change the ICON_FLASH_SIGN in Settings.h
+diff --git a/TFT/src/User/Menu/MainPage.c b/TFT/src/User/Menu/MainPage.c
+index 6d56044..3f69238 100644
+--- a/TFT/src/User/Menu/MainPage.c
++++ b/TFT/src/User/Menu/MainPage.c
+@@ -17,8 +17,8 @@ void menuMain(void)
+         {ICON_EXTRUDE,                 LABEL_EXTRUDE},
+       #endif
+       {ICON_STOP,                    LABEL_EMERGENCYSTOP},
+-      {ICON_GCODE,                   LABEL_TERMINAL},
+-      {ICON_NETWORK,                 {.address = "Network"}},  // TripleF3D (Custom moved to Settings)
++      {ICON_FIRMWARE,                {.address = "Firmware"}},  // TripleF3D (Terminal moved to Settings)
++      {ICON_NETWORK,                 {.address = "Wi-Fi"}},     // TripleF3D (Custom moved to Settings)
+       {ICON_SETTINGS,                LABEL_SETTINGS},
+       {ICON_BACK,                    LABEL_BACK},
+     }
+@@ -67,13 +67,13 @@ void menuMain(void)
+         break;
+ 
+       case KEY_ICON_4:
+-        OPEN_MENU(menuTerminal);
++        OPEN_MENU(menuFirmware);  // TripleF3D
+         break;
+ 
+       case KEY_ICON_5:
+         if (infoMachineSettings.firmwareType != FW_REPRAPFW)
+         {
+-          OPEN_MENU(menuNetwork);  // TripleF3D
++          OPEN_MENU(menuWifi);  // TripleF3D
+         }
+         else
+         {
+diff --git a/TFT/src/User/Menu/Network.c b/TFT/src/User/Menu/Network.c
+index b9135e3..212ee5e 100644
+--- a/TFT/src/User/Menu/Network.c
++++ b/TFT/src/User/Menu/Network.c
+@@ -24,6 +24,12 @@ static struct
+   uint8_t  count;
+   NET_ITEM nets[NET_MAX];
+   uint8_t  netsSeq;
++  char     fwVersion[12];  // the printer's firmware (M9120 FW)
++  char     fwState[10];    // IDLE CHECKING OK NONET FAIL DL NEW INSTALL NOMODULE; "" = no answer yet
++  uint8_t  fwPct;
++  char     fwOffer[12];
++  uint8_t  fwSeq;
++  uint32_t lastReply;      // OS_GetTimeMs() of the last "TF3D:" line
+ } net;
+ 
+ static uint8_t joinIndex;
+@@ -73,8 +79,22 @@ void networkParseAck(const char * line)
+   const char * p = line + 5;  // after "TF3D:"
+ 
+   nextWord(&p, word, sizeof(word));
++  net.lastReply = OS_GetTimeMs();
+ 
+-  if (strcmp(word, "WIFI") == 0)  // WIFI <state> <ip|-> <offer|-> <ssid>
++  if (strcmp(word, "FW") == 0)  // FW <installed> <state> <percent> <offer|->
++  {
++    nextWord(&p, net.fwVersion, sizeof(net.fwVersion));
++    nextWord(&p, net.fwState, sizeof(net.fwState));
++    nextWord(&p, word, sizeof(word));
++    net.fwPct = atoi(word);
++    nextWord(&p, net.fwOffer, sizeof(net.fwOffer));
++
++    if (strcmp(net.fwOffer, "-") == 0)
++      net.fwOffer[0] = '\0';
++
++    net.fwSeq++;
++  }
++  else if (strcmp(word, "WIFI") == 0)  // WIFI <state> <ip|-> <offer|-> <ssid>
+   {
+     nextWord(&p, net.state, sizeof(net.state));
+     nextWord(&p, net.ip, sizeof(net.ip));
+@@ -453,28 +473,38 @@ static void menuNetworkList(void)
+ }
+ 
+ //
+-// Network menu
++// Shared
+ //
+ 
+-static void forgetNetwork(void)
++// true when the printer hasn't answered at all since the menu opened: its firmware is older than 1.9.7 and
++// doesn't know these commands (and sends the screen's Wi-Fi requests back to the screen, never to the module)
++static bool printerTooOld(uint32_t openedAt)
+ {
+-  mustStoreCmd("M9120 FORGET\n");
+-  net.ssid[0] = net.ip[0] = '\0';
+-  strcpy(net.state, "OFF");
+-  net.infoSeq++;
++  return (int32_t)(net.lastReply - openedAt) < 0 && OS_GetTimeMs() - openedAt > 6000;
+ }
+ 
+-static void installUpdate(void)
++static const char * const tooOldText =
++  "The printer firmware is too old for this menu. Update it once from the knob screen: hold the knob, "
++  "then Wi-Fi > Check for updates > Install.";
++
++//
++// Wi-Fi menu
++//
++
++static void forgetNetwork(void)
+ {
+-  mustStoreCmd("M9120 UPDATE\n");
++  mustStoreCmd("M9120 FORGET\n");
++  mustStoreCmd("M9120 INFO\n");  // the printer's real state, nothing assumed here
+ }
+ 
+-static void statusTexts(char * status, uint8_t size, uint16_t * icon)
++static void wifiStatusText(char * status, uint8_t size, uint16_t * icon, bool tooOld)
+ {
+   *icon = CHARICON_WIFI_OFF;
+ 
+-  if (net.state[0] == '\0')
+-    snprintf(status, size, "Wi-Fi: asking the printer...");
++  if (tooOld)
++    snprintf(status, size, "Update printer firmware first");
++  else if (net.state[0] == '\0')
++    snprintf(status, size, "Asking the printer...");
+   else if (strcmp(net.state, "NOMODULE") == 0)
+     snprintf(status, size, "No Wi-Fi module found");
+   else if (strcmp(net.state, "ON") == 0)
+@@ -489,42 +519,40 @@ static void statusTexts(char * status, uint8_t size, uint16_t * icon)
+   else if (strcmp(net.state, "BADPW") == 0)
+     snprintf(status, size, "Wrong password for %s", net.ssid);
+   else
+-    snprintf(status, size, "Wi-Fi not connected");
++    snprintf(status, size, "Not connected");
+ }
+ 
+-void menuNetwork(void)
++void menuWifi(void)
+ {
+   static char statusText[48];
+-  static char installText[32];
+   static char lastState[10];
+-  LABEL title = {.address = "Network"};
++  LABEL title = {.address = "Wi-Fi"};
+   LISTITEM items[] = {
+-    // icon              type        title                                    value
+-    {CHARICON_WIFI_OFF,  LIST_LABEL, {.address = statusText},                 {.index = LABEL_NULL}},
+-    {CHARICON_KEYBOARD,  LIST_LABEL, {.address = "Choose Wi-Fi network"},     {.index = LABEL_NULL}},
+-    {CHARICON_DOWNLOAD,  LIST_LABEL, {.address = "Check for updates"},        {.index = LABEL_NULL}},
+-    {CHARICON_SAVE,      LIST_LABEL, {.address = installText},                {.index = LABEL_NULL}},
++    // icon              type        title                                     value
++    {CHARICON_WIFI_OFF,  LIST_LABEL, {.address = statusText},                  {.index = LABEL_NULL}},
++    {CHARICON_KEYBOARD,  LIST_LABEL, {.address = "Choose Wi-Fi network"},      {.index = LABEL_NULL}},
+     {CHARICON_TOUCH,     LIST_LABEL, {.address = "Set up Wi-Fi with a phone"}, {.index = LABEL_NULL}},
+-    {CHARICON_DELETE,    LIST_LABEL, {.address = "Forget Wi-Fi network"},     {.index = LABEL_NULL}},
++    {CHARICON_DELETE,    LIST_LABEL, {.address = "Forget Wi-Fi network"},      {.index = LABEL_NULL}},
+   };
++  const uint32_t openedAt = OS_GetTimeMs();
+   uint8_t shownSeq = net.infoSeq - 1;
++  bool shownOld = false;
+   uint32_t nextInfoAsk = 0;
+   uint16_t cur;
+ 
++  net.state[0] = '\0';  // show only what the printer says now
++  strcpy(statusText, "Asking the printer...");
+   listViewCreate(title, items, COUNT(items), NULL, true, NULL, NULL);
+ 
+-  while (MENU_IS(menuNetwork))
++  while (MENU_IS(menuWifi))
+   {
+-    if (shownSeq != net.infoSeq)
++    const bool tooOld = printerTooOld(openedAt);
++
++    if (shownSeq != net.infoSeq || tooOld != shownOld)
+     {
+       shownSeq = net.infoSeq;
+-      statusTexts(statusText, sizeof(statusText), &items[0].icon);
+-
+-      if (net.offer[0])
+-        snprintf(installText, sizeof(installText), "Install firmware %s", net.offer);
+-      else
+-        snprintf(installText, sizeof(installText), "Install update");
+-
++      shownOld = tooOld;
++      wifiStatusText(statusText, sizeof(statusText), &items[0].icon, tooOld);
+       listViewRefreshPage();
+ 
+       if (strcmp(net.state, "BADPW") == 0 && strcmp(lastState, "BADPW") != 0)
+@@ -537,19 +565,23 @@ void menuNetwork(void)
+       strcpy(lastState, net.state);
+     }
+ 
+-    // the Wi-Fi state every 3 s while the menu is open (every second while connecting)
++    // the real Wi-Fi state, every 2 s (every second while connecting)
+     if (OS_GetTimeMs() > nextInfoAsk)
+     {
+-      nextInfoAsk = OS_GetTimeMs() + (strcmp(net.state, "JOIN") == 0 ? 1000 : 3000);
++      nextInfoAsk = OS_GetTimeMs() + (strcmp(net.state, "JOIN") == 0 ? 1000 : 2000);
+       storeCmd("M9120 INFO\n");
+     }
+ 
+     cur = listViewGetSelectedIndex();
+ 
+-    switch (cur)
++    if (cur != KEY_IDLE && cur < COUNT(items) && tooOld)
++    {
++      popupReminder(DIALOG_TYPE_ALERT, (char *)"Wi-Fi", (char *)tooOldText);
++    }
++    else switch (cur)
+     {
+-      case 0:  // status: the printer shows the details as a notification
+-        storeCmd("M9120 STATUS\n");
++      case 0:
++        storeCmd("M9120 INFO\n");
+         break;
+ 
+       case 1:
+@@ -558,29 +590,13 @@ void menuNetwork(void)
+         break;
+ 
+       case 2:
+-        storeCmd("M9120 CHECK\n");
+-        popupReminder(DIALOG_TYPE_INFO, (char *)"Firmware updates",
+-                      (char *)"Checking for updates. The Wi-Fi module restarts to go online; in about a minute "
+-                              "\"Install firmware\" shows the new version if there is one.");
+-        break;
+-
+-      case 3:
+-        if (net.offer[0])
+-          popupDialog(DIALOG_TYPE_QUESTION, (char *)"Install update",
+-                      (char *)"Install the new firmware over Wi-Fi? Takes about 2 minutes. Don't turn off the printer.",
+-                      (char *)"Install", (char *)"Cancel", installUpdate, NULL, NULL)
+-        else
+-          popupReminder(DIALOG_TYPE_INFO, (char *)"Firmware updates", (char *)"No update found yet. Choose \"Check for updates\" first.");
+-        break;
+-
+-      case 4:
+         storeCmd("M9120 HOTSPOT\n");
+         popupReminder(DIALOG_TYPE_INFO, (char *)"Set up with a phone",
+-                      (char *)"The printer opens its own Wi-Fi network. On your phone join it (see the top line); "
++                      (char *)"The printer opens its own Wi-Fi network. On your phone join it (its name is on the top line); "
+                               "the setup page opens by itself.");
+         break;
+ 
+-      case 5:
++      case 3:
+         popupDialog(DIALOG_TYPE_QUESTION, (char *)"Forget Wi-Fi", (char *)"Forget the saved Wi-Fi network?",
+                     (char *)"Forget", (char *)"Cancel", forgetNetwork, NULL, NULL);
+         break;
+@@ -592,3 +608,138 @@ void menuNetwork(void)
+     loopProcessAndGUI();
+   }
+ }
++
++//
++// Firmware menu
++//
++
++static void installUpdate(void)
++{
++  mustStoreCmd("M9120 UPDATE\n");
++}
++
++static void fwStatusText(char * status, uint8_t size, bool tooOld, uint32_t checkStarted)
++{
++  const char * s = net.fwState;
++
++  if (tooOld)
++    snprintf(status, size, "Update from the knob screen once");
++  else if (s[0] == '\0')
++    snprintf(status, size, "Asking the printer...");
++  else if (strcmp(s, "NOMODULE") == 0)
++    snprintf(status, size, "No Wi-Fi module found");
++  else if (strcmp(s, "CHECKING") == 0)
++    snprintf(status, size, OS_GetTimeMs() - checkStarted > 120000 ? "No answer: check Wi-Fi" : "Checking for updates...");
++  else if (strcmp(s, "OK") == 0)
++    snprintf(status, size, "Up to date");
++  else if (strcmp(s, "NONET") == 0)
++    snprintf(status, size, "No internet: connect Wi-Fi");
++  else if (strcmp(s, "FAIL") == 0)
++    snprintf(status, size, "Download failed: try again");
++  else if (strcmp(s, "DL") == 0)
++    snprintf(status, size, "Downloading %u%%", net.fwPct);
++  else if (strcmp(s, "INSTALL") == 0)
++    snprintf(status, size, "Installing: don't turn off");
++  else if (strcmp(s, "NEW") == 0)
++    snprintf(status, size, "New firmware %s ready", net.fwOffer);
++  else
++    snprintf(status, size, "Not checked yet");
++}
++
++void menuFirmware(void)
++{
++  static char versionText[32];
++  static char statusText[40];
++  static char installText[32];
++  LABEL title = {.address = "Firmware"};
++  LISTITEM items[] = {
++    // icon              type        title                                value
++    {CHARICON_CODE,      LIST_LABEL, {.address = versionText},            {.index = LABEL_NULL}},
++    {CHARICON_INFO,      LIST_LABEL, {.address = statusText},             {.index = LABEL_NULL}},
++    {CHARICON_REDO,      LIST_LABEL, {.address = "Check for updates"},    {.index = LABEL_NULL}},
++    {CHARICON_DOWNLOAD,  LIST_LABEL, {.address = installText},            {.index = LABEL_NULL}},
++  };
++  const uint32_t openedAt = OS_GetTimeMs();
++  uint32_t checkStarted = openedAt;
++  uint8_t shownSeq = net.fwSeq - 1;
++  bool shownOld = false;
++  uint32_t nextAsk = 0;
++  uint32_t nextRedraw = 0;
++  uint16_t cur;
++
++  net.fwState[0] = '\0';  // show only what the printer says now
++  strcpy(versionText, "Printer firmware: ...");
++  strcpy(statusText, "Asking the printer...");
++  strcpy(installText, "Install update");
++  listViewCreate(title, items, COUNT(items), NULL, true, NULL, NULL);
++
++  while (MENU_IS(menuFirmware))
++  {
++    const bool tooOld = printerTooOld(openedAt);
++
++    if (shownSeq != net.fwSeq || tooOld != shownOld || OS_GetTimeMs() > nextRedraw)
++    {
++      shownSeq = net.fwSeq;
++      shownOld = tooOld;
++      nextRedraw = OS_GetTimeMs() + 5000;  // for the "no answer" timeout
++      snprintf(versionText, sizeof(versionText), "Printer firmware: %s", tooOld ? "older than 1.9.7" : net.fwVersion[0] ? net.fwVersion : "...");
++      fwStatusText(statusText, sizeof(statusText), tooOld, checkStarted);
++
++      if (net.fwOffer[0])
++        snprintf(installText, sizeof(installText), "Install firmware %s", net.fwOffer);
++      else
++        snprintf(installText, sizeof(installText), "Install update");
++
++      listViewRefreshPage();
++    }
++
++    // progress every 2 s
++    if (OS_GetTimeMs() > nextAsk)
++    {
++      nextAsk = OS_GetTimeMs() + 2000;
++      storeCmd("M9120 FW\n");
++    }
++
++    cur = listViewGetSelectedIndex();
++
++    if (cur != KEY_IDLE && cur < COUNT(items) && tooOld)
++    {
++      popupReminder(DIALOG_TYPE_ALERT, (char *)"Firmware", (char *)tooOldText);
++    }
++    else switch (cur)
++    {
++      case 0:
++      case 1:
++        storeCmd("M9120 FW\n");
++        break;
++
++      case 2:
++        checkStarted = OS_GetTimeMs();
++        storeCmd("M9120 CHECK\n");
++        storeCmd("M9120 FW\n");  // shows "Checking for updates..." at once
++        break;
++
++      case 3:
++        if (strcmp(net.fwState, "DL") == 0 || strcmp(net.fwState, "INSTALL") == 0)
++        {
++          popupReminder(DIALOG_TYPE_INFO, (char *)"Firmware", (char *)"Wait: the update is already running.");
++        }
++        else if (net.fwOffer[0])
++        {
++          popupDialog(DIALOG_TYPE_QUESTION, (char *)"Install update",
++                      (char *)"Install the new firmware over Wi-Fi? Takes about 2 minutes. Don't turn off the printer.",
++                      (char *)"Install", (char *)"Cancel", installUpdate, NULL, NULL);
++        }
++        else
++        {
++          popupReminder(DIALOG_TYPE_INFO, (char *)"Firmware", (char *)"No new firmware yet. Press \"Check for updates\" and wait for the result above.");
++        }
++        break;
++
++      default:
++        break;
++    }
++
++    loopProcessAndGUI();
++  }
++}
+diff --git a/TFT/src/User/Menu/Network.h b/TFT/src/User/Menu/Network.h
+index 217f760..18b1506 100644
+--- a/TFT/src/User/Menu/Network.h
++++ b/TFT/src/User/Menu/Network.h
+@@ -9,7 +9,8 @@ extern "C" {
+ // Talks to the TripleF3D Marlin firmware with M9120 (see Marlin's feature/escaloplab_wifi.cpp), which passes it
+ // on to the printer's ESP-01 Wi-Fi module.
+ 
+-void menuNetwork(void);
++void menuWifi(void);      // Wi-Fi status, choose a network and type its password, phone setup, forget
++void menuFirmware(void);  // printer firmware version, check for updates, install
+ void networkParseAck(const char * line);  // a line from the printer that starts with "TF3D:"
+ 
+ #ifdef __cplusplus
+diff --git a/TFT/src/User/Menu/SettingsMenu.c b/TFT/src/User/Menu/SettingsMenu.c
+index 1524291..1ee2300 100644
+--- a/TFT/src/User/Menu/SettingsMenu.c
++++ b/TFT/src/User/Menu/SettingsMenu.c
+@@ -11,8 +11,8 @@ static const MENUITEMS settingsItems = {
+     {ICON_FEATURE_SETTINGS,        LABEL_FEATURE_SETTINGS},
+     {ICON_SCREEN_INFO,             LABEL_SCREEN_INFO},
+     {ICON_CONNECTION_SETTINGS,     LABEL_CONNECTION_SETTINGS},
+-    {ICON_CUSTOM,                  LABEL_CUSTOM},  // TripleF3D: moved here from the main menu (Network took its place)
+-    {ICON_NULL,                    LABEL_NULL},
++    {ICON_CUSTOM,                  LABEL_CUSTOM},  // TripleF3D: moved here from the main menu (Wi-Fi took its place)
++    {ICON_GCODE,                   LABEL_TERMINAL},  // TripleF3D: moved here from the main menu (Firmware took its place)
+     {ICON_BACK,                    LABEL_BACK},
+   }
+ };
+@@ -191,6 +191,10 @@ void menuSettings(void)
+         OPEN_MENU(menuCustom);  // TripleF3D
+         break;
+ 
++      case KEY_ICON_6:
++        OPEN_MENU(menuTerminal);  // TripleF3D
++        break;
++
+       case KEY_ICON_7:
+         CLOSE_MENU();
+         break;
 -- 
 2.52.0.windows.1
 
