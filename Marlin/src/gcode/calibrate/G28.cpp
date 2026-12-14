@@ -123,6 +123,10 @@
     // Disallow Z homing if X or Y homing is needed
     if (homing_needed_error(_BV(X_AXIS) | _BV(Y_AXIS))) return;
 
+    #if ENABLED(ESCALOPLAB_PIEZO_PROBE)   // TripleF3D: switch the Z motor on and let its click die down first
+      if (!stepper.axis_is_enabled(Z_AXIS)) { stepper.enable_axis(Z_AXIS); safe_delay(400); }
+    #endif
+
     sync_plan_position();
 
     /**

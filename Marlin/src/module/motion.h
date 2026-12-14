@@ -66,7 +66,11 @@ extern xyz_pos_t cartes;
 #endif
 
 #if HAS_BED_PROBE
-  constexpr feedRate_t z_probe_fast_mm_s = MMM_TO_MMS(Z_PROBE_FEEDRATE_FAST);
+  #if ENABLED(ESCALOPLAB_PIEZO_PROBE)
+    extern feedRate_t z_probe_fast_mm_s;  // TripleF3D: "Z tap speed" (Motion menu): Z homing and probing; not saved
+  #else
+    constexpr feedRate_t z_probe_fast_mm_s = MMM_TO_MMS(Z_PROBE_FEEDRATE_FAST);
+  #endif
 #endif
 
 /**
@@ -88,6 +92,9 @@ FORCE_INLINE feedRate_t homing_feedrate(const AxisEnum a) {
       else if (a == V_AXIS) v = homing_feedrate_mm_m.v,
       else if (a == W_AXIS) v = homing_feedrate_mm_m.w
     );
+  #endif
+  #if ENABLED(ESCALOPLAB_PIEZO_PROBE)
+    if (a == Z_AXIS) return z_probe_fast_mm_s;   // one editable speed for every Z tap
   #endif
   return MMM_TO_MMS(v);
 }

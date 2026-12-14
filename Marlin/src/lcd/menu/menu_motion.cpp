@@ -337,6 +337,14 @@ void menu_motion() {
   #endif
 
   //
+  // TripleF3D piezo probe: how fast Z comes down to tap the bed (homing and leveling). Not saved: back to the
+  // firmware's value after power off. Z acceleration: Configuration > Advanced Settings > Acceleration > Max Z Accel
+  //
+  #if ENABLED(ESCALOPLAB_PIEZO_PROBE)
+    EDIT_ITEM_FAST_F(float3, F("Z tap speed mm/s"), &z_probe_fast_mm_s, 1, 40);
+  #endif
+
+  //
   // Auto-calibration
   //
   #if ENABLED(CALIBRATION_GCODE)

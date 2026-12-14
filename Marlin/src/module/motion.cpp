@@ -1458,6 +1458,10 @@ void prepare_line_to_destination() {
   current_position = destination;
 }
 
+#if ENABLED(ESCALOPLAB_PIEZO_PROBE)
+  feedRate_t z_probe_fast_mm_s = MMM_TO_MMS(Z_PROBE_FEEDRATE_FAST);  // TripleF3D: Z tap speed, see motion.h
+#endif
+
 #if HAS_ENDSTOPS
 
   main_axes_bits_t axes_homed, axes_trusted; // = 0
@@ -1500,7 +1504,7 @@ void prepare_line_to_destination() {
    */
   feedRate_t get_homing_bump_feedrate(const AxisEnum axis) {
     #if HOMING_Z_WITH_PROBE
-      if (axis == Z_AXIS) return MMM_TO_MMS(Z_PROBE_FEEDRATE_SLOW);
+      if (axis == Z_AXIS) return TERN(ESCALOPLAB_PIEZO_PROBE, z_probe_fast_mm_s, MMM_TO_MMS(Z_PROBE_FEEDRATE_SLOW));
     #endif
     static const uint8_t homing_bump_divisor[] PROGMEM = HOMING_BUMP_DIVISOR;
     uint8_t hbd = pgm_read_byte(&homing_bump_divisor[axis]);
