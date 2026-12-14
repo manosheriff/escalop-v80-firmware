@@ -49,6 +49,7 @@ millis_t         EscWifi::boot_ms;
 
 // One buffer for both raw transfers (M9110 packets, SD firmware blocks)
 static uint8_t xfer_buf[512];
+static char xfer_diag[120];                             // 1.9.16: the last transfer's damage report, sent once with M9100
 
 //
 // Text helpers
@@ -214,7 +215,10 @@ void EscWifi::gcode(const uint16_t codenum, char *arg) {
 
   switch (codenum) {
 
-    case 9100: send_info(false); break;
+    case 9100:
+      send_info(false);
+      if (xfer_diag[0]) { TO_ESP(); SERIAL_ECHOLN(xfer_diag); xfer_diag[0] = '\0'; }  // 1.9.16: logged by the ESP-01
+      break;
 
     case 9101: {                                        // M9101 <state> <a> <b>
       char * const st = token(p), * const a = token(p), * const b = token(p);
@@ -561,7 +565,7 @@ void EscWifi::M9110(char *p) {
   uint32_t total = 0;
   const millis_t t_start = millis();
   // 1.9.15 diagnostics: what went wrong with damaged packets (printed as an "Error:" line, which the ESP-01 logs)
-  uint16_t n_bad = 0, n_short = 0, n_crc = 0;
+  uint16_t n_bad = 0, n_short = 0, n_crc = 0, n_bad_row = 0;
   char first_bad[48] = "";
   millis_t next_lcd = t_start + 500, next_temp = t_start;
   PGM_P fail = nullptr;                                 // "#X <reason>" when set
@@ -611,6 +615,7 @@ void EscWifi::M9110(char *p) {
 
     if (!ok) {
       ++n_bad;
+      if (++n_bad_row >= 12) fail = PSTR("BADLINK");   // 1.9.16: the link is broken; don't wait for ever
       if (complete) ++n_crc; else ++n_short;
       if (!first_bad[0])
         sprintf_P(first_bad, PSTR("len%u(%02X %02X) got%u crc%04X/%02X%02X d%02X%02X%02X%02X"),
@@ -618,12 +623,14 @@ void EscWifi::M9110(char *p) {
                   xfer_buf[0], xfer_buf[1], xfer_buf[2], xfer_buf[3]);
     }
 
+    if (fail) break;
     if (!ok) {                                          // let the line go quiet, then ask for it again
       rx_wait_quiet(20);
       SERIAL_ECHOLNPGM("#R");
       continue;
     }
 
+    n_bad_row = 0;
     if (len == 0) { done = true; break; }               // end of file
 
     if (card.write(xfer_buf, len) != int16_t(len)) { fail = PSTR("SDERR"); break; }
@@ -652,10 +659,11 @@ void EscWifi::M9110(char *p) {
 
   const millis_t ms = _MAX(millis() - t_start, 1UL);
   SERIAL_ECHOLNPGM("echo:M9110 ", total, " bytes in ", ms, " ms = ", total / ms, " KB/s");
-  if (n_bad)                                            // 1.9.15 diagnostics (fe framing, dor overrun, drop full)
-    SERIAL_ECHOLNPGM("Error:M9110 bad ", n_bad, " short ", n_short, " crc ", n_crc,
-                     " fe ", MYSERIAL1.framing_errors(), " dor ", MYSERIAL1.buffer_overruns(), " drop ", MYSERIAL1.dropped(),
-                     " first ", first_bad);
+  if (n_bad) {                                          // diagnostics (fe framing, dor overrun, drop full)
+    sprintf_P(xfer_diag, PSTR("Error:M9110 bad %u short %u crc %u fe %u dor %u drop %u first %s"), n_bad, n_short, n_crc,
+              MYSERIAL1.framing_errors(), MYSERIAL1.buffer_overruns(), MYSERIAL1.dropped(), first_bad);
+    SERIAL_ECHOLN(xfer_diag);
+  }
 
   EscWifiUI::transfer_done();
 }
