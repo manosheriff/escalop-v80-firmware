@@ -8,14 +8,17 @@
   #define X_STEP_PIN    36
   #define X_DIR_PIN     34
   #define X_ENABLE_PIN  30
-  // 1.9.4: Z homes onto the piezo sensor (on the Z endstop input), which needs a firm tap: 10 mm/s both touches
-  // (was 4 mm/s, then 1 mm/s), Z top speed 12 mm/s so the homing speed isn't capped
+  // 1.9.4: Z homes onto the piezo sensor (on the Z endstop input), which needs a firm tap: both touches at full
+  // speed. 1.9.5 (owner: "way faster"): 20 mm/s (was 10; 4 then 1 before 1.9.4), Z top speed 25 mm/s and Z
+  // acceleration 300 mm/s^2 so it reaches that speed within 1 mm. If the Z motors grind/stall, go back down.
   #undef HOMING_FEEDRATE_MM_M
-  #define HOMING_FEEDRATE_MM_M { (50*60), (50*60), (10*60) }
+  #define HOMING_FEEDRATE_MM_M { (50*60), (50*60), (20*60) }
   #undef DEFAULT_MAX_FEEDRATE
-  #define DEFAULT_MAX_FEEDRATE { 200, 200, 12, 50 }
+  #define DEFAULT_MAX_FEEDRATE { 200, 200, 25, 50 }
+  #undef DEFAULT_MAX_ACCELERATION
+  #define DEFAULT_MAX_ACCELERATION { 2000, 2000, 300, 5000 }
   #undef Z_PROBE_FEEDRATE_FAST
-  #define Z_PROBE_FEEDRATE_FAST (10*60)
+  #define Z_PROBE_FEEDRATE_FAST (20*60)
   #undef Z_PROBE_FEEDRATE_SLOW
   #define Z_PROBE_FEEDRATE_SLOW Z_PROBE_FEEDRATE_FAST
   #undef ESCALOPLAB_VARIANT
@@ -26,4 +29,6 @@
 #if ESCALOP_VARIANT_STAGE == 2
   #undef HOMING_BUMP_DIVISOR
   #define HOMING_BUMP_DIVISOR { 2, 2, 1 }   // 1.9.4: the second Z touch at full speed too (a slow touch can't trigger the piezo)
+  #undef HOMING_BUMP_MM
+  #define HOMING_BUMP_MM      { 5, 5, 3 }   // 1.9.5: 3 mm back off so the second touch gets up to speed
 #endif

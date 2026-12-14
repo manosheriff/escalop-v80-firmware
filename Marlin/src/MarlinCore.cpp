@@ -1364,6 +1364,9 @@ void setup() {
       // Z homing isn't capped, e.g. 00003's piezo homing)
       static constexpr float dmf[] = DEFAULT_MAX_FEEDRATE;
       NOLESS(planner.settings.max_feedrate_mm_s[Z_AXIS], dmf[Z_AXIS]);
+      static constexpr uint32_t dma[] = DEFAULT_MAX_ACCELERATION; // 1.9.5: same for the Z acceleration
+      NOLESS(planner.settings.max_acceleration_mm_per_s2[Z_AXIS], dma[Z_AXIS]);
+      planner.refresh_acceleration_rates();
     }
   #endif
 
