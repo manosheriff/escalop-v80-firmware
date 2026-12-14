@@ -1360,6 +1360,10 @@ void setup() {
       planner.settings.axis_steps_per_mm[Y_AXIS] = dasu[Y_AXIS];
       planner.settings.axis_steps_per_mm[Z_AXIS] = dasu[Z_AXIS];
       planner.refresh_positioning();
+      // TripleF3D 1.9.4: a saved Z top speed never stays below this firmware's (a printer file can raise it so
+      // Z homing isn't capped, e.g. 00003's piezo homing)
+      static constexpr float dmf[] = DEFAULT_MAX_FEEDRATE;
+      NOLESS(planner.settings.max_feedrate_mm_s[Z_AXIS], dmf[Z_AXIS]);
     }
   #endif
 
