@@ -18,7 +18,8 @@ variant escaloplab.com assigns to it (Admin > Printer units), else the variant i
 ## Writing a variant
 
 Names: lowercase letters, digits and `-`, at most 16 characters. The file is included twice: at the end of
-`Configuration.h` (`ESCALOP_VARIANT_STAGE == 1`) and at the end of `Configuration_adv.h` (stage 2). Replace a setting
+`Configuration.h` (`ESCALOP_VARIANT_STAGE == 1`) and at the end of `Configuration_adv.h` (stage 2); stage 0, near the top of
+`Configuration.h`, is for switches like `ESCALOPLAB_PIEZO_PROBE` that later settings depend on. Replace a setting
 with `#undef` + `#define`. Set `ESCALOPLAB_VARIANT` and `ESCALOPLAB_VARIANT_LABEL` last, after any `#include`:
 
 ```c

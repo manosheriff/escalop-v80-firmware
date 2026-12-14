@@ -72,7 +72,7 @@
  *           12V PSU, MK2B heatbed + textured PEI, 20x4 Smart Controller,
  *           ESP-01 WiFi (ESP3D) on Serial3. Build volume 210 x 210 x 200.
  */
-#define ESCALOPLAB_FW_VERSION "1.9.5"   // X.Y.Z: the ESP-01 compares it numerically (release tag firmware-vX.Y.Z)
+#define ESCALOPLAB_FW_VERSION "1.9.6"   // X.Y.Z: the ESP-01 compares it numerically (release tag firmware-vX.Y.Z)
 #define ESCALOPLAB_VARIANT    ""        // "" = standard v80; a variant build sets its name (escaloplab/variants)
 #define ESCALOPLAB_VARIANT_LABEL ""     // " (300-bowden)" in a variant build: M115 shows it, Escalop Workshop reads it
 #define DETAILED_BUILD_VERSION SHORT_BUILD_VERSION " TripleF3D-" ESCALOPLAB_FW_VERSION ESCALOPLAB_VARIANT_LABEL
@@ -117,6 +117,14 @@
 // the sensor is installed. Turning it on sets up the probe, Z homing with the
 // probe, and 3x3 bilinear auto bed leveling (G29). See the notes where it is used.
 //#define ESCALOPLAB_PIEZO_PROBE
+
+// Stage 0 of a variant / printer file (escaloplab/printers): it can turn on the switches above (e.g. a printer
+// with the piezo sensor defines ESCALOPLAB_PIEZO_PROBE) before the settings below depend on them.
+#if __has_include("escalop_variant.h")
+  #define ESCALOP_VARIANT_STAGE 0
+  #include "escalop_variant.h"
+  #undef ESCALOP_VARIANT_STAGE
+#endif
 
 /**
  * *** VENDORS PLEASE READ ***
@@ -1207,7 +1215,7 @@
 #define U_MAX_ENDSTOP_INVERTING false // Set to true to invert the logic of the endstop.
 #define V_MAX_ENDSTOP_INVERTING false // Set to true to invert the logic of the endstop.
 #define W_MAX_ENDSTOP_INVERTING false // Set to true to invert the logic of the endstop.
-#define Z_MIN_PROBE_ENDSTOP_INVERTING false // Set to true to invert the logic of the probe.
+#define Z_MIN_PROBE_ENDSTOP_INVERTING Z_MIN_ENDSTOP_INVERTING // TripleF3D: the probe (piezo) is on the Z endstop input
 
 // Enable this feature if all enabled endstop pins are interrupt-capable.
 // This will remove the need to poll the interrupt pins, saving many CPU cycles.
@@ -1408,8 +1416,8 @@
  */
 //#define FIX_MOUNTED_PROBE
 #if ENABLED(ESCALOPLAB_PIEZO_PROBE)
-  // Piezo sensor: the nozzle itself is the probe. Wire the piezo board output to the
-  // Z-MIN plug (D18) in place of the Z endstop switch. Check its state with M119.
+  // Piezo sensor: the nozzle itself is the probe. Wire the piezo board's output to the Z endstop input in place
+  // of the Z switch (Y-MAX plug, D15, with the TFT24; Z-MIN plug, D18, without). Check its state with M119.
   #define FIX_MOUNTED_PROBE
 #endif
 
