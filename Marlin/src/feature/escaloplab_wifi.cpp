@@ -148,19 +148,26 @@ bool EscWifi::is_busy() {
 // Marlin -> ESP-01
 //
 
+// Lines for the ESP-01 always go to its port (Serial0): a command from the touch screen (Serial1) would otherwise
+// send them back to the screen (TripleF3D 1.9.7)
+#define TO_ESP() PORT_REDIRECT(SERIAL_PORTMASK(0))
+
 void EscWifi::send(FSTR_P const line) {
+  TO_ESP();
   SERIAL_ECHOPGM("//ESC:");
   SERIAL_ECHOLNF(line);
 }
 
 void EscWifi::send_info(const bool at_boot) {
   const bool sd = IS_SD_INSERTED() && card.isMounted();
+  TO_ESP();
   SERIAL_ECHOLNPGM("//ESC:INFO proto=1 model=v80 fw=" ESCALOPLAB_FW_VERSION " variant=" ESCALOPLAB_VARIANT
     " sd=", int(sd), " printing=", int(is_printing()), " busy=", int(is_busy()), " boot=", int(at_boot));
 }
 
 void EscWifi::send_join(const uint8_t index, const char * const pass) {
   static const char hexdig[] PROGMEM = "0123456789ABCDEF";
+  TO_ESP();
   SERIAL_ECHOPGM("//ESC:JOIN ", index, " ");
   if (!pass || !*pass) SERIAL_CHAR('-');
   else for (const char *c = pass; *c; ++c) {
@@ -385,6 +392,66 @@ void EscWifi::M9120(char *arg) {
     TERN_(HOST_STATUS_NOTIFICATIONS, hostui.notify(msg));
   };
 
+  // TripleF3D 1.9.7: the touch screen's Network menu (BTT TFT24 firmware, escaloplab/tft24) reads these "TF3D:"
+  // lines; they go back to the port that asked, never to the ESP-01.
+  //   M9120 INFO           -> TF3D:WIFI <NOMODULE|NONE|AP|JOIN|ON|OFF|BADPW> <ip|-> <offer|-> <ssid or hotspot name>
+  //   M9120 SCAN           -> asks the ESP-01 for a scan (results with M9120 NETS)
+  //   M9120 NETS           -> TF3D:NETS <done 0|1> <count>, then TF3D:NET <index> <rssi> <lock 0|1> <name>
+  //   M9120 PWC / PW <hex> -> clear / append to the password (hex of its UTF-8 bytes, in pieces: G-code lines are short)
+  //   M9120 JOIN <index>   -> join network <index> of the last scan with that password
+  static char tft_pass[ESC_WIFI_PASS_LEN + 1];
+  if (!strcmp_P(what, PSTR("INFO"))) {
+    static const char st_names[] PROGMEM = "NONE\0AP\0JOIN\0ON\0OFF\0BADPW";
+    PGM_P st = PSTR("NOMODULE");
+    if (heard) { st = st_names; for (uint8_t i = 0; i < uint8_t(state); ++i) st += strlen_P(st) + 1; }
+    SERIAL_ECHOPGM("TF3D:WIFI ");
+    serial_print_P(st);
+    SERIAL_ECHO(' '); SERIAL_ECHO(ip[0] ? ip : "-");
+    SERIAL_ECHO(' '); SERIAL_ECHO(offer[0] ? offer : "-");
+    SERIAL_ECHO(' '); SERIAL_ECHOLN(state == W_AP ? ap_name : ssid);
+    return;
+  }
+  if (!strcmp_P(what, PSTR("NETS"))) {
+    const bool done = scan == SCAN_DONE;
+    SERIAL_ECHOLNPGM("TF3D:NETS ", int(done), " ", done ? int(scan_count) : 0);
+    if (done) for (uint8_t i = 0; i < scan_count; ++i)
+      SERIAL_ECHOLNPGM("TF3D:NET ", i, " ", nets[i].rssi, " ", int(nets[i].lock), " ", nets[i].name);
+    return;
+  }
+  if (!strcmp_P(what, PSTR("PWC"))) { tft_pass[0] = '\0'; return; }
+  if (!strcmp_P(what, PSTR("PW"))) {
+    const char *h = token(p);
+    size_t n = strlen(tft_pass);
+    for (; h && h[0] && h[1] && n < ESC_WIFI_PASS_LEN; h += 2) {
+      auto nib = [](const char c) -> int8_t { return c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'F' ? c - 'A' + 10
+                                                     : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; };
+      const int8_t hi = nib(h[0]), lo = nib(h[1]);
+      if (hi < 0 || lo < 0) break;
+      tft_pass[n++] = char((hi << 4) | lo);
+    }
+    tft_pass[n] = '\0';
+    return;
+  }
+  if (!strcmp_P(what, PSTR("SCAN"))) {
+    if (!heard) { say(PSTR("No Wi-Fi module found")); return; }
+    scan = SCAN_WAIT;
+    scan_count = 0;
+    send(F("SCAN"));
+    return;
+  }
+  if (!strcmp_P(what, PSTR("JOIN"))) {
+    int32_t idx;
+    if (!heard) say(PSTR("No Wi-Fi module found"));
+    else if (scan != SCAN_DONE || !parse_int(token(p), idx) || !WITHIN(idx, 0, scan_count - 1)) say(PSTR("Choose the network again"));
+    else {
+      send_join(idx, tft_pass);
+      sprintf_P(msg, PSTR("Connecting to %s..."), nets[idx].name);
+      SERIAL_ECHOLN(msg);
+    }
+    tft_pass[0] = '\0';
+    return;
+  }
+
   if (!strcmp_P(what, PSTR("STATUS"))) {
     if (!heard)                 say(PSTR("No Wi-Fi module found"));
     else switch (state) {
@@ -552,7 +619,7 @@ PGM_P EscWifi::send_sd_firmware(const char * const dosname, const char * const l
   const uint32_t size = card.getFileSize();
 
   rx_flush();
-  SERIAL_ECHOLNPGM("//ESC:SDFW ", size);
+  { TO_ESP(); SERIAL_ECHOLNPGM("//ESC:SDFW ", size); }
 
   PGM_P result = nullptr;
   char line[32];

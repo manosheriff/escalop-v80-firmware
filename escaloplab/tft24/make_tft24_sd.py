@@ -1,8 +1,10 @@
 """
 TripleF3D SD card package for the BTT TFT24 V1.1 touch screen (Touch mode).
 
-The touch interface is BTT's own TouchScreenFirmware (stock .bin, GPL, unchanged). Everything TripleF3D about it
-lives on the SD card and is made here:
+The touch interface is BTT's TouchScreenFirmware (GPL) with TripleF3D's Network menu added (Wi-Fi status, choose a
+network and type its password, phone setup, firmware updates): triplef3d-network.patch next to this file, applied to
+the BTT clone and built there with PlatformIO (envs BIGTREE_TFT24_V1_1 and BIGTREE_GD_TFT24_V1_1). The rest of
+TripleF3D's look lives on the SD card and is made here:
   - the icon theme: BTT's "Hybrid Red" icons recoloured to TripleF3D (pink accent, or a printer's own colour; near-black tiles)
   - the boot logo (Logo.bmp / Logo_portrait.bmp) from the website's logo
   - config.ini: TripleF3D colours, serial speed matching Marlin (250000), the v80's size and limits,
@@ -77,6 +79,22 @@ def recolor(src, dst):
     out.save(dst, "BMP")
 
 
+def network_icon(dst):
+    """70x70 Wi-Fi icon in the theme's style: ink tile, white disc, black waves, accent dot."""
+    from PIL import ImageDraw
+    k = 4                                                  # drawn 4x larger, then scaled down (smooth edges)
+    im = Image.new("RGB", (70 * k, 70 * k), BG)
+    d = ImageDraw.Draw(im)
+    c = 35 * k
+    d.ellipse([c - 31 * k, c - 31 * k, c + 31 * k, c + 31 * k], fill=(255, 255, 255))
+    acc = tuple(int(ACCENT[i:i + 2], 16) for i in (0, 2, 4))
+    cy = c + 12 * k                                        # the waves' centre, low in the disc
+    for r in (30, 21, 12):
+        d.arc([c - r * k, cy - r * k, c + r * k, cy + r * k], 225, 315, fill=(0, 0, 0), width=5 * k)
+    d.ellipse([c - 4 * k, cy - 4 * k, c + 4 * k, cy + 4 * k], fill=acc)
+    im.resize((70, 70), Image.LANCZOS).save(dst, "BMP")
+
+
 def svg_png(svg, w, h, out):
     js = ("const s=require('sharp');s(process.argv[1],{density:300,limitInputPixels:false})"
           ".resize(+process.argv[3],+process.argv[4],{fit:'contain',background:{r:0,g:0,b:0,alpha:0}})"
@@ -137,13 +155,8 @@ def config(src, dst, bed):
     ]:
         cfg = set_key(cfg, k, v)
 
-    # Custom menu: TripleF3D buttons (Marlin M9120 for Wi-Fi and updates)
+    # Custom menu (Settings > Custom; Wi-Fi and updates have their own Network menu on the main page)
     custom = [
-        ("Wi-Fi status", "M9120 STATUS"),
-        ("Wi-Fi: set up with phone", "M9120 HOTSPOT"),
-        ("Wi-Fi: forget network", "M9120 FORGET"),
-        ("Check for firmware updates", "M9120 CHECK"),
-        ("Install firmware update", "M9120 UPDATE"),
         ("Disable steppers", "M84"),
         ("Save settings", "M500"),
         ("Factory settings", "M502"),
@@ -175,9 +188,15 @@ def main():
     shutil.rmtree(OUT, ignore_errors=True)
     os.makedirs(os.path.join(OUT, "TFT24", "bmp"))
 
-    bins = [f for f in os.listdir(sd) if re.match(r"BIGTREE_(GD_)?TFT24_V1\.1\..*\.bin$", f)]
-    for f in bins:                                     # STM32 and GD32 boards; each takes its own file
-        shutil.copy(os.path.join(sd, f), OUT)
+    bins = []
+    for env in ("BIGTREE_TFT24_V1_1", "BIGTREE_GD_TFT24_V1_1"):   # STM32 and GD32 boards; each takes its own file
+        build = os.path.join(a.btt, ".pio", "build", env)
+        found = [f for f in os.listdir(build)] if os.path.isdir(build) else []
+        found = [f for f in found if f.endswith(".bin")]
+        if len(found) != 1:
+            sys.exit(f"{env} not built: in {a.btt} apply triplef3d-network.patch, then pio run -e {env}")
+        shutil.copy(os.path.join(build, found[0]), OUT)
+        bins.append(found[0])
     shutil.copytree(os.path.join(sd, THEME, "TFT24", "font"), os.path.join(OUT, "TFT24", "font"))
 
     src_bmp = os.path.join(sd, THEME, "TFT24", "bmp")
@@ -193,6 +212,9 @@ def main():
         else:
             recolor(os.path.join(src_bmp, f), dst)
         n += 1
+
+    network_icon(os.path.join(OUT, "TFT24", "bmp", "network.bmp"))   # the Network menu's icon (icon_list.inc)
+    n += 1
 
     config(os.path.join(sd, "config.ini"), os.path.join(OUT, "config.ini"), a.bed)
     print(f"{OUT}: {', '.join(bins)}, {n} images, config.ini (bed {a.bed}, accent #{ACCENT})")

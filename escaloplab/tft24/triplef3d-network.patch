@@ -1,0 +1,750 @@
+From be28b4b0d5e99bc25999957c1adca8ce93b50296 Mon Sep 17 00:00:00 2001
+From: TripleF3D <noreply@triplef3d.com>
+Date: Mon, 14 Dec 2026 18:29:58 +0200
+Subject: [PATCH] TripleF3D: Network menu (Wi-Fi status, network list, password
+ keyboard, updates)
+
+---
+ TFT/src/User/API/Mainboard_AckHandler.c |  11 +
+ TFT/src/User/API/Settings.h             |   2 +-
+ TFT/src/User/API/icon_list.inc          |   1 +
+ TFT/src/User/Menu/MainPage.c            |   4 +-
+ TFT/src/User/Menu/Network.c             | 594 ++++++++++++++++++++++++
+ TFT/src/User/Menu/Network.h             |  19 +
+ TFT/src/User/Menu/SettingsMenu.c        |   6 +-
+ TFT/src/User/includes.h                 |   1 +
+ 8 files changed, 634 insertions(+), 4 deletions(-)
+ create mode 100644 TFT/src/User/Menu/Network.c
+ create mode 100644 TFT/src/User/Menu/Network.h
+
+diff --git a/TFT/src/User/API/Mainboard_AckHandler.c b/TFT/src/User/API/Mainboard_AckHandler.c
+index 79d0779..f74ccac 100644
+--- a/TFT/src/User/API/Mainboard_AckHandler.c
++++ b/TFT/src/User/API/Mainboard_AckHandler.c
+@@ -442,6 +442,17 @@ void parseAck(void)
+       InfoHost_UpdateListeningMode();  // update listening mode to infoSettings.general_settings
+     }
+ 
++    //----------------------------------------
++    // TripleF3D: Network menu data from the printer (M9120 answers)
++    //----------------------------------------
++
++    if (ack_starts_with("TF3D:"))
++    {
++      networkParseAck(ack_cache);
++      avoid_terminal = !infoSettings.terminal_ack;
++      goto parse_end;
++    }
++
+     //----------------------------------------
+     // Onboard media response handling (response requested by the use of setRequestCommandInfo() function)
+     //----------------------------------------
+diff --git a/TFT/src/User/API/Settings.h b/TFT/src/User/API/Settings.h
+index 5332188..e23a201 100644
+--- a/TFT/src/User/API/Settings.h
++++ b/TFT/src/User/API/Settings.h
+@@ -15,7 +15,7 @@ extern "C" {
+                                         // This number should match CONFIGURATION_H_VERSION in Configuration.h
+ #define CONFIG_FLASH_SIGN     20250130  // (YYYYMMDD) change if any keyword(s) in config.ini is added or removed
+ #define LANGUAGE_FLASH_SIGN   20250130  // (YYYYMMDD) change if any keyword(s) in language pack is added or removed
+-#define ICON_FLASH_SIGN       20230821  // (YYYYMMDD) change if any icon(s) is added or removed
++#define ICON_FLASH_SIGN       20261214  // (YYYYMMDD) change if any icon(s) is added or removed
+ #define FONT_FLASH_SIGN       20230821  // (YYYYMMDD) change if fonts require updating
+ 
+ #define CONFIG_CHECK_SIGN     (CONFIG_FLASH_SIGN + STRINGS_STORE_ADDR + \
+diff --git a/TFT/src/User/API/icon_list.inc b/TFT/src/User/API/icon_list.inc
+index 93316d9..ddb0078 100644
+--- a/TFT/src/User/API/icon_list.inc
++++ b/TFT/src/User/API/icon_list.inc
+@@ -148,4 +148,5 @@ X_ICON (MESH_EDITOR)
+ X_ICON (BRIGHTNESS)
+ X_ICON (MESH_VALID)
+ X_ICON (DELTA_CALIBRATE)
++X_ICON (NETWORK)  // TripleF3D
+ // After changing/adding/removing an icon, change the ICON_FLASH_SIGN in Settings.h
+diff --git a/TFT/src/User/Menu/MainPage.c b/TFT/src/User/Menu/MainPage.c
+index 937de3f..6d56044 100644
+--- a/TFT/src/User/Menu/MainPage.c
++++ b/TFT/src/User/Menu/MainPage.c
+@@ -18,7 +18,7 @@ void menuMain(void)
+       #endif
+       {ICON_STOP,                    LABEL_EMERGENCYSTOP},
+       {ICON_GCODE,                   LABEL_TERMINAL},
+-      {ICON_CUSTOM,                  LABEL_CUSTOM},
++      {ICON_NETWORK,                 {.address = "Network"}},  // TripleF3D (Custom moved to Settings)
+       {ICON_SETTINGS,                LABEL_SETTINGS},
+       {ICON_BACK,                    LABEL_BACK},
+     }
+@@ -73,7 +73,7 @@ void menuMain(void)
+       case KEY_ICON_5:
+         if (infoMachineSettings.firmwareType != FW_REPRAPFW)
+         {
+-          OPEN_MENU(menuCustom);
++          OPEN_MENU(menuNetwork);  // TripleF3D
+         }
+         else
+         {
+diff --git a/TFT/src/User/Menu/Network.c b/TFT/src/User/Menu/Network.c
+new file mode 100644
+index 0000000..b9135e3
+--- /dev/null
++++ b/TFT/src/User/Menu/Network.c
+@@ -0,0 +1,594 @@
++// TripleF3D: Network menu for the v80 printer's Wi-Fi module (see Network.h)
++#include "Network.h"
++#include "includes.h"
++
++#define NET_MAX       10  // = ESC_WIFI_MAX_NETS in Marlin
++#define NET_NAME_LEN  23
++#define NET_PASS_LEN  63  // = ESC_WIFI_PASS_LEN in Marlin
++
++typedef struct
++{
++  int8_t rssi;
++  bool   lock;
++  char   name[NET_NAME_LEN + 1];
++} NET_ITEM;
++
++static struct
++{
++  char     state[10];  // NOMODULE NONE AP JOIN ON OFF BADPW; "" = no answer yet
++  char     ip[16];
++  char     offer[12];  // firmware version offered by the Wi-Fi module, "" = none
++  char     ssid[NET_NAME_LEN + 1];
++  uint8_t  infoSeq;
++  bool     scanDone;
++  uint8_t  count;
++  NET_ITEM nets[NET_MAX];
++  uint8_t  netsSeq;
++} net;
++
++static uint8_t joinIndex;
++
++//
++// Lines from the printer
++//
++
++// next space-separated word of *p ("" at the end); copies at most size - 1 characters
++static void nextWord(const char ** p, char * out, uint8_t size)
++{
++  const char * s = *p;
++  uint8_t n = 0;
++
++  while (*s == ' ')
++    s++;
++
++  while (*s && *s != ' ' && *s != '\n' && *s != '\r')
++  {
++    if (n < size - 1)
++      out[n++] = *s;
++
++    s++;
++  }
++
++  out[n] = '\0';
++  *p = s;
++}
++
++// the rest of the line, without leading spaces and the line end
++static void restOfLine(const char * s, char * out, uint8_t size)
++{
++  uint8_t n = 0;
++
++  while (*s == ' ')
++    s++;
++
++  while (*s && *s != '\n' && *s != '\r' && n < size - 1)
++    out[n++] = *s++;
++
++  out[n] = '\0';
++}
++
++void networkParseAck(const char * line)
++{
++  char word[16];
++  const char * p = line + 5;  // after "TF3D:"
++
++  nextWord(&p, word, sizeof(word));
++
++  if (strcmp(word, "WIFI") == 0)  // WIFI <state> <ip|-> <offer|-> <ssid>
++  {
++    nextWord(&p, net.state, sizeof(net.state));
++    nextWord(&p, net.ip, sizeof(net.ip));
++    nextWord(&p, net.offer, sizeof(net.offer));
++    restOfLine(p, net.ssid, sizeof(net.ssid));
++
++    if (strcmp(net.ip, "-") == 0)
++      net.ip[0] = '\0';
++
++    if (strcmp(net.offer, "-") == 0)
++      net.offer[0] = '\0';
++
++    net.infoSeq++;
++  }
++  else if (strcmp(word, "NETS") == 0)  // NETS <done> <count>
++  {
++    nextWord(&p, word, sizeof(word));
++    net.scanDone = word[0] == '1';
++    nextWord(&p, word, sizeof(word));
++    net.count = MIN(atoi(word), NET_MAX);
++    net.netsSeq++;
++  }
++  else if (strcmp(word, "NET") == 0)  // NET <index> <rssi> <lock> <name>
++  {
++    nextWord(&p, word, sizeof(word));
++    int i = atoi(word);
++
++    if (i < 0 || i >= NET_MAX)
++      return;
++
++    nextWord(&p, word, sizeof(word));
++    net.nets[i].rssi = atoi(word);
++    nextWord(&p, word, sizeof(word));
++    net.nets[i].lock = word[0] == '1';
++    restOfLine(p, net.nets[i].name, sizeof(net.nets[i].name));
++    net.netsSeq++;
++  }
++}
++
++//
++// Password keyboard
++//
++
++#define KB_COLS     10
++#define KB_ROWS     4
++#define KB_KEYS     (KB_COLS * KB_ROWS)
++#define KB_TEXT_H   (LCD_HEIGHT / 6)
++#define KB_KEY_W    (LCD_WIDTH / KB_COLS)
++#define KB_KEY_H    (LCD_HEIGHT / 6)
++#define KB_CTRL_Y   (KB_TEXT_H + KB_ROWS * KB_KEY_H)
++
++enum { KB_SHIFT = KB_KEYS, KB_SYMBOLS, KB_SPACE, KB_DEL, KB_CANCEL, KB_JOIN, KB_COUNT };
++
++static const char * const kbRows[3] = {
++  "1234567890" "qwertyuiop" "asdfghjkl-" "zxcvbnm_.@",
++  "1234567890" "QWERTYUIOP" "ASDFGHJKL-" "ZXCVBNM_.@",
++  "!@#$%^&*()" "-_=+[]{}\\|" ";:'\",.<>/?" "~`        ",
++};
++
++static const char * const kbCtrlText[KB_COUNT - KB_KEYS] = {"Aa", "?123", "Space", "Del", "Back", "Join"};
++
++static GUI_RECT kbRect[KB_COUNT];
++static uint8_t kbLayout;  // 0 lower case, 1 upper case, 2 symbols
++static char kbPass[NET_PASS_LEN + 1];
++
++static void kbInitRects(void)
++{
++  // control bar: Aa, ?123, Space (wide), Del, Back, Join
++  static const uint8_t ctrlWidth[KB_COUNT - KB_KEYS] = {44, 56, 72, 48, 48, 52};  // of 320
++  uint16_t x = 0;
++
++  for (uint8_t i = 0; i < KB_KEYS; i++)
++  {
++    const uint8_t r = i / KB_COLS, c = i % KB_COLS;
++
++    kbRect[i] = (GUI_RECT){c * KB_KEY_W, KB_TEXT_H + r * KB_KEY_H, (c + 1) * KB_KEY_W, KB_TEXT_H + (r + 1) * KB_KEY_H};
++  }
++
++  for (uint8_t i = 0; i < KB_COUNT - KB_KEYS; i++)
++  {
++    const uint16_t w = (i == KB_COUNT - KB_KEYS - 1) ? LCD_WIDTH - x : ctrlWidth[i] * LCD_WIDTH / 320;
++
++    kbRect[KB_KEYS + i] = (GUI_RECT){x, KB_CTRL_Y, x + w, LCD_HEIGHT};
++    x += w;
++  }
++}
++
++static void kbDrawKey(uint8_t index, uint8_t pressed)
++{
++  if (index >= KB_COUNT)
++    return;
++
++  const GUI_RECT * r = &kbRect[index];
++  char text[8];
++  uint16_t bg = infoSettings.list_button_bg_color;
++
++  if (index < KB_KEYS)
++  {
++    text[0] = kbRows[kbLayout][index];
++    text[1] = '\0';
++  }
++  else
++  {
++    strcpy(text, kbCtrlText[index - KB_KEYS]);
++
++    if (index == KB_JOIN)
++      bg = infoSettings.reminder_color;  // the accent colour (pink, or orange on printer 00003)
++    else if (index == KB_SHIFT && kbLayout == 1)
++      bg = infoSettings.status_color;
++    else
++      bg = infoSettings.title_bg_color;
++  }
++
++  if (pressed)
++    bg = infoSettings.font_color;
++
++  GUI_FillRectColor(r->x0, r->y0, r->x1, r->y1, infoSettings.bg_color);
++  GUI_FillRectColor(r->x0 + 2, r->y0 + 2, r->x1 - 2, r->y1 - 2, bg);
++
++  if (text[0] != ' ')
++  {
++    GUI_SetTextMode(GUI_TEXTMODE_TRANS);
++    GUI_SetColor(pressed ? infoSettings.bg_color : infoSettings.font_color);
++    GUI_DispStringInPrect(r, (uint8_t *)text);
++    GUI_SetColor(infoSettings.font_color);
++  }
++}
++
++static void kbDrawText(void)
++{
++  const uint8_t maxChars = (LCD_WIDTH - 12) / BYTE_WIDTH - 1;
++  const size_t len = strlen(kbPass);
++  char shown[48];
++
++  GUI_FillRectColor(0, 0, LCD_WIDTH, KB_TEXT_H, infoSettings.title_bg_color);
++  GUI_SetTextMode(GUI_TEXTMODE_TRANS);
++
++  if (len == 0)
++  {
++    snprintf(shown, sizeof(shown), "Password for %s", net.nets[joinIndex].name);
++    GUI_SetColor(infoSettings.status_color);
++  }
++  else
++  {
++    strncpy_no_pad(shown, kbPass + (len > maxChars ? len - maxChars : 0), sizeof(shown) - 1);
++    strcat(shown, "_");
++    GUI_SetColor(infoSettings.font_color);
++  }
++
++  GUI_DispString(6, (KB_TEXT_H - BYTE_HEIGHT) / 2, (uint8_t *)shown);
++  GUI_SetColor(infoSettings.font_color);
++}
++
++static void kbDrawAll(void)
++{
++  GUI_Clear(infoSettings.bg_color);
++  kbDrawText();
++
++  for (uint8_t i = 0; i < KB_COUNT; i++)
++    kbDrawKey(i, false);
++}
++
++// sends the password in pieces (a G-code line is short), then the join
++static void sendJoin(void)
++{
++  static const char hexdig[] = "0123456789ABCDEF";
++  char hex[2 * 24 + 1];
++  uint8_t n = 0;
++
++  mustStoreCmd("M9120 PWC\n");
++
++  for (const char * c = kbPass; *c; c++)
++  {
++    hex[n++] = hexdig[(uint8_t)*c >> 4];
++    hex[n++] = hexdig[(uint8_t)*c & 0xF];
++
++    if (n == sizeof(hex) - 1 || c[1] == '\0')
++    {
++      hex[n] = '\0';
++      mustStoreCmd("M9120 PW %s\n", hex);
++      n = 0;
++    }
++  }
++
++  mustStoreCmd("M9120 JOIN %d\n", joinIndex);
++  memset(kbPass, 0, sizeof(kbPass));
++}
++
++static void menuNetworkPassword(void)
++{
++  uint16_t key = KEY_IDLE;
++
++  kbInitRects();
++  setMenu(MENU_TYPE_FULLSCREEN, NULL, KB_COUNT, kbRect, kbDrawKey, NULL);
++  kbDrawAll();
++
++  while (MENU_IS(menuNetworkPassword))
++  {
++    key = menuKeyGetValue();
++
++    if (key < KB_KEYS)
++    {
++      const char ch = kbRows[kbLayout][key];
++      const size_t len = strlen(kbPass);
++
++      if (ch != ' ' && len < NET_PASS_LEN)
++      {
++        kbPass[len] = ch;
++        kbPass[len + 1] = '\0';
++        kbDrawText();
++      }
++    }
++    else switch (key)
++    {
++      case KB_SHIFT:
++        kbLayout = (kbLayout == 1) ? 0 : 1;
++        kbDrawAll();
++        break;
++
++      case KB_SYMBOLS:
++        kbLayout = (kbLayout == 2) ? 0 : 2;
++        kbDrawAll();
++        break;
++
++      case KB_SPACE:
++        if (strlen(kbPass) < NET_PASS_LEN)
++        {
++          strcat(kbPass, " ");
++          kbDrawText();
++        }
++        break;
++
++      case KB_DEL:
++        if (kbPass[0])
++        {
++          kbPass[strlen(kbPass) - 1] = '\0';
++          kbDrawText();
++        }
++        break;
++
++      case KB_CANCEL:
++        memset(kbPass, 0, sizeof(kbPass));
++        CLOSE_MENU();
++        break;
++
++      case KB_JOIN:
++        if (strlen(kbPass) < 8)  // WPA passwords have 8 to 63 characters
++        {
++          popupReminder(DIALOG_TYPE_ALERT, (char *)"Wi-Fi password", (char *)"A Wi-Fi password has at least 8 characters.");
++        }
++        else
++        {
++          sendJoin();
++          CLOSE_MENU();  // the network list
++          CLOSE_MENU();  // back to the Network menu, which shows "Connecting"
++        }
++        break;
++
++      default:
++        break;
++    }
++
++    loopProcess();
++  }
++
++  GUI_RestoreColorDefault();
++}
++
++//
++// Network list
++//
++
++static uint32_t nextNetsAsk;
++static uint32_t scanStarted;
++
++static void startScan(void)
++{
++  net.scanDone = false;
++  net.count = 0;
++  net.netsSeq++;
++  scanStarted = OS_GetTimeMs();
++  nextNetsAsk = scanStarted + 2000;
++  mustStoreCmd("M9120 SCAN\n");
++}
++
++static const char * signalText(int8_t rssi)
++{
++  return rssi >= -55 ? "Strong" : rssi >= -70 ? "Good" : rssi >= -80 ? "Weak" : "Poor";
++}
++
++static void menuNetworkList(void)
++{
++  LISTITEM items[NET_MAX + 1];
++  uint8_t shownSeq = net.netsSeq - 1;  // build the list at once
++  uint8_t itemCount = 0;
++  LABEL title = {.address = "Choose Wi-Fi network"};
++  uint16_t cur;
++
++  while (MENU_IS(menuNetworkList))
++  {
++    if (shownSeq != net.netsSeq)
++    {
++      shownSeq = net.netsSeq;
++      itemCount = 0;
++
++      if (net.scanDone)
++      {
++        for (uint8_t i = 0; i < net.count; i++)
++        {
++          items[itemCount].icon = net.nets[i].lock ? CHARICON_KEYBOARD : CHARICON_WIFI_ON;
++          items[itemCount].itemType = LIST_CUSTOMVALUE;
++          items[itemCount].titlelabel.address = net.nets[i].name;
++          items[itemCount].valueLabel.address = (char *)signalText(net.nets[i].rssi);
++          itemCount++;
++        }
++
++        title.address = net.count ? "Choose Wi-Fi network" : "No Wi-Fi networks found";
++      }
++      else
++      {
++        title.address = "Searching for Wi-Fi networks...";
++      }
++
++      items[itemCount].icon = CHARICON_REDO;
++      items[itemCount].itemType = LIST_LABEL;
++      items[itemCount].titlelabel.address = "Search again";
++      items[itemCount].valueLabel.index = LABEL_NULL;
++      itemCount++;
++
++      listViewCreate(title, items, itemCount, NULL, true, NULL, NULL);
++    }
++
++    cur = listViewGetSelectedIndex();
++
++    if (cur < itemCount - 1 && net.scanDone)  // a network
++    {
++      joinIndex = cur;
++
++      if (net.nets[cur].lock)
++      {
++        memset(kbPass, 0, sizeof(kbPass));
++        kbLayout = 0;
++        OPEN_MENU(menuNetworkPassword);
++      }
++      else  // open network: no password
++      {
++        memset(kbPass, 0, sizeof(kbPass));
++        sendJoin();
++        CLOSE_MENU();
++      }
++    }
++    else if (cur == itemCount - 1)  // search again
++    {
++      startScan();
++    }
++
++    // ask for the results until the scan is done (the module takes a few seconds)
++    if (!net.scanDone && OS_GetTimeMs() > nextNetsAsk)
++    {
++      nextNetsAsk = OS_GetTimeMs() + 1000;
++
++      if (OS_GetTimeMs() - scanStarted > 25000)  // no answer: show an empty list
++      {
++        net.scanDone = true;
++        net.count = 0;
++        net.netsSeq++;
++      }
++      else
++      {
++        storeCmd("M9120 NETS\n");
++      }
++    }
++
++    loopProcessAndGUI();
++  }
++}
++
++//
++// Network menu
++//
++
++static void forgetNetwork(void)
++{
++  mustStoreCmd("M9120 FORGET\n");
++  net.ssid[0] = net.ip[0] = '\0';
++  strcpy(net.state, "OFF");
++  net.infoSeq++;
++}
++
++static void installUpdate(void)
++{
++  mustStoreCmd("M9120 UPDATE\n");
++}
++
++static void statusTexts(char * status, uint8_t size, uint16_t * icon)
++{
++  *icon = CHARICON_WIFI_OFF;
++
++  if (net.state[0] == '\0')
++    snprintf(status, size, "Wi-Fi: asking the printer...");
++  else if (strcmp(net.state, "NOMODULE") == 0)
++    snprintf(status, size, "No Wi-Fi module found");
++  else if (strcmp(net.state, "ON") == 0)
++  {
++    snprintf(status, size, "%s  %s", net.ssid, net.ip);
++    *icon = CHARICON_WIFI_ON;
++  }
++  else if (strcmp(net.state, "JOIN") == 0)
++    snprintf(status, size, "Connecting to %s...", net.ssid);
++  else if (strcmp(net.state, "AP") == 0)
++    snprintf(status, size, "Phone setup: join %s", net.ssid);
++  else if (strcmp(net.state, "BADPW") == 0)
++    snprintf(status, size, "Wrong password for %s", net.ssid);
++  else
++    snprintf(status, size, "Wi-Fi not connected");
++}
++
++void menuNetwork(void)
++{
++  static char statusText[48];
++  static char installText[32];
++  static char lastState[10];
++  LABEL title = {.address = "Network"};
++  LISTITEM items[] = {
++    // icon              type        title                                    value
++    {CHARICON_WIFI_OFF,  LIST_LABEL, {.address = statusText},                 {.index = LABEL_NULL}},
++    {CHARICON_KEYBOARD,  LIST_LABEL, {.address = "Choose Wi-Fi network"},     {.index = LABEL_NULL}},
++    {CHARICON_DOWNLOAD,  LIST_LABEL, {.address = "Check for updates"},        {.index = LABEL_NULL}},
++    {CHARICON_SAVE,      LIST_LABEL, {.address = installText},                {.index = LABEL_NULL}},
++    {CHARICON_TOUCH,     LIST_LABEL, {.address = "Set up Wi-Fi with a phone"}, {.index = LABEL_NULL}},
++    {CHARICON_DELETE,    LIST_LABEL, {.address = "Forget Wi-Fi network"},     {.index = LABEL_NULL}},
++  };
++  uint8_t shownSeq = net.infoSeq - 1;
++  uint32_t nextInfoAsk = 0;
++  uint16_t cur;
++
++  listViewCreate(title, items, COUNT(items), NULL, true, NULL, NULL);
++
++  while (MENU_IS(menuNetwork))
++  {
++    if (shownSeq != net.infoSeq)
++    {
++      shownSeq = net.infoSeq;
++      statusTexts(statusText, sizeof(statusText), &items[0].icon);
++
++      if (net.offer[0])
++        snprintf(installText, sizeof(installText), "Install firmware %s", net.offer);
++      else
++        snprintf(installText, sizeof(installText), "Install update");
++
++      listViewRefreshPage();
++
++      if (strcmp(net.state, "BADPW") == 0 && strcmp(lastState, "BADPW") != 0)
++      {
++        strcpy(lastState, net.state);
++        popupReminder(DIALOG_TYPE_ERROR, (char *)"Wi-Fi", (char *)"Wrong Wi-Fi password. Choose the network again and retype it.");
++        break;
++      }
++
++      strcpy(lastState, net.state);
++    }
++
++    // the Wi-Fi state every 3 s while the menu is open (every second while connecting)
++    if (OS_GetTimeMs() > nextInfoAsk)
++    {
++      nextInfoAsk = OS_GetTimeMs() + (strcmp(net.state, "JOIN") == 0 ? 1000 : 3000);
++      storeCmd("M9120 INFO\n");
++    }
++
++    cur = listViewGetSelectedIndex();
++
++    switch (cur)
++    {
++      case 0:  // status: the printer shows the details as a notification
++        storeCmd("M9120 STATUS\n");
++        break;
++
++      case 1:
++        startScan();
++        OPEN_MENU(menuNetworkList);
++        break;
++
++      case 2:
++        storeCmd("M9120 CHECK\n");
++        popupReminder(DIALOG_TYPE_INFO, (char *)"Firmware updates",
++                      (char *)"Checking for updates. The Wi-Fi module restarts to go online; in about a minute "
++                              "\"Install firmware\" shows the new version if there is one.");
++        break;
++
++      case 3:
++        if (net.offer[0])
++          popupDialog(DIALOG_TYPE_QUESTION, (char *)"Install update",
++                      (char *)"Install the new firmware over Wi-Fi? Takes about 2 minutes. Don't turn off the printer.",
++                      (char *)"Install", (char *)"Cancel", installUpdate, NULL, NULL)
++        else
++          popupReminder(DIALOG_TYPE_INFO, (char *)"Firmware updates", (char *)"No update found yet. Choose \"Check for updates\" first.");
++        break;
++
++      case 4:
++        storeCmd("M9120 HOTSPOT\n");
++        popupReminder(DIALOG_TYPE_INFO, (char *)"Set up with a phone",
++                      (char *)"The printer opens its own Wi-Fi network. On your phone join it (see the top line); "
++                              "the setup page opens by itself.");
++        break;
++
++      case 5:
++        popupDialog(DIALOG_TYPE_QUESTION, (char *)"Forget Wi-Fi", (char *)"Forget the saved Wi-Fi network?",
++                    (char *)"Forget", (char *)"Cancel", forgetNetwork, NULL, NULL);
++        break;
++
++      default:
++        break;
++    }
++
++    loopProcessAndGUI();
++  }
++}
+diff --git a/TFT/src/User/Menu/Network.h b/TFT/src/User/Menu/Network.h
+new file mode 100644
+index 0000000..217f760
+--- /dev/null
++++ b/TFT/src/User/Menu/Network.h
+@@ -0,0 +1,19 @@
++#ifndef _NETWORK_H_
++#define _NETWORK_H_
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++// TripleF3D: Network menu (Wi-Fi status, choose a network and type its password, phone setup, firmware updates).
++// Talks to the TripleF3D Marlin firmware with M9120 (see Marlin's feature/escaloplab_wifi.cpp), which passes it
++// on to the printer's ESP-01 Wi-Fi module.
++
++void menuNetwork(void);
++void networkParseAck(const char * line);  // a line from the printer that starts with "TF3D:"
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif
+diff --git a/TFT/src/User/Menu/SettingsMenu.c b/TFT/src/User/Menu/SettingsMenu.c
+index 7c35bc6..1524291 100644
+--- a/TFT/src/User/Menu/SettingsMenu.c
++++ b/TFT/src/User/Menu/SettingsMenu.c
+@@ -11,7 +11,7 @@ static const MENUITEMS settingsItems = {
+     {ICON_FEATURE_SETTINGS,        LABEL_FEATURE_SETTINGS},
+     {ICON_SCREEN_INFO,             LABEL_SCREEN_INFO},
+     {ICON_CONNECTION_SETTINGS,     LABEL_CONNECTION_SETTINGS},
+-    {ICON_NULL,                    LABEL_NULL},
++    {ICON_CUSTOM,                  LABEL_CUSTOM},  // TripleF3D: moved here from the main menu (Network took its place)
+     {ICON_NULL,                    LABEL_NULL},
+     {ICON_BACK,                    LABEL_BACK},
+   }
+@@ -187,6 +187,10 @@ void menuSettings(void)
+         OPEN_MENU(menuConnectionSettings);
+         break;
+ 
++      case KEY_ICON_5:
++        OPEN_MENU(menuCustom);  // TripleF3D
++        break;
++
+       case KEY_ICON_7:
+         CLOSE_MENU();
+         break;
+diff --git a/TFT/src/User/includes.h b/TFT/src/User/includes.h
+index d051730..8d71391 100644
+--- a/TFT/src/User/includes.h
++++ b/TFT/src/User/includes.h
+@@ -124,6 +124,7 @@
+ #include "LoadUnload.h"
+ #include "MachineSettings.h"
+ #include "MainPage.h"
++#include "Network.h"
+ #include "MarlinMode.h"
+ #include "MBL.h"
+ #include "MeshEditor.h"
+-- 
+2.52.0.windows.1
+
