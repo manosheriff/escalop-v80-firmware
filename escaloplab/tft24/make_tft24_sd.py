@@ -3,14 +3,16 @@ TripleF3D SD card package for the BTT TFT24 V1.1 touch screen (Touch mode).
 
 The touch interface is BTT's own TouchScreenFirmware (stock .bin, GPL, unchanged). Everything TripleF3D about it
 lives on the SD card and is made here:
-  - the icon theme: BTT's "Hybrid Red" icons recoloured to TripleF3D (pink accent, near-black tiles)
+  - the icon theme: BTT's "Hybrid Red" icons recoloured to TripleF3D (pink accent, or a printer's own colour; near-black tiles)
   - the boot logo (Logo.bmp / Logo_portrait.bmp) from the website's logo
   - config.ini: TripleF3D colours, serial speed matching Marlin (250000), the v80's size and limits,
     and a Custom menu with the Wi-Fi / firmware buttons (Marlin's M9120)
 
-  python escaloplab/tft24/make_tft24_sd.py [path to BIGTREETECH-TouchScreenFirmware] [--bed 300]
+  python escaloplab/tft24/make_tft24_sd.py [path to BIGTREETECH-TouchScreenFirmware] [--bed 300] [--printer 00003]
 
-Output: escaloplab/out/TFT24-SD/ - copy its contents to the root of an empty SD card, put it in the TFT24
+--printer picks a printer's own look from PRINTERS below (00003: orange instead of pink, owner's wish Dec 2026).
+
+Output: escaloplab/out/TFT24-SD/ (or TFT24-SD-<printer>/) - copy its contents to the root of an empty SD card, put it in the TFT24
 and switch the printer on. The screen updates itself and renames the files (".CUR"); then remove the card.
 """
 import argparse, colorsys, os, re, shutil, subprocess, sys, tempfile
@@ -25,7 +27,10 @@ OUT = os.path.join(ROOT, "escaloplab", "out", "TFT24-SD")
 
 # TripleF3D colours (website: #FF2E8A pink, #FFB8D6 light pink, #111217 ink)
 BG = (0x11, 0x12, 0x17)
-PINK_HSV = colorsys.rgb_to_hsv(0xFF / 255, 0x2E / 255, 0x8A / 255)
+PINK, LIGHT_PINK = "FF2E8A", "FFB8D6"
+# Printers with their own colours: accent (replaces the pink) and light accent (replaces the light pink)
+PRINTERS = {"00003": ("FF7A1A", "FFC48F")}   # orange
+ACCENT, LIGHT = PINK, LIGHT_PINK             # set by main()
 THEME = "THEME_Hybrid Red Menu Material theme"
 
 
@@ -63,8 +68,9 @@ def recolor(src, dst):
                 o[x, y] = tuple(round(BG[i] + (255 - BG[i]) * a) for i in range(3))
                 continue
             hh, s, v = colorsys.rgb_to_hsv(r / 255, g / 255, b / 255)
-            if s > 0.08 and (hh < 0.09 or hh > 0.9):           # red family -> pink, same strength
-                nr, ng, nb = colorsys.hsv_to_rgb(PINK_HSV[0], s * PINK_HSV[1], v)
+            if s > 0.08 and (hh < 0.09 or hh > 0.9):           # red family -> accent, same strength
+                ah, asat, _ = colorsys.rgb_to_hsv(*(int(ACCENT[i:i + 2], 16) / 255 for i in (0, 2, 4)))
+                nr, ng, nb = colorsys.hsv_to_rgb(ah, s * asat, v)
                 o[x, y] = (round(nr * 255), round(ng * 255), round(nb * 255))
             else:
                 o[x, y] = (r, g, b)
@@ -82,7 +88,11 @@ def svg_png(svg, w, h, out):
 def logo(dst, size, logo_box):
     im = Image.new("RGB", size, BG)
     tmp = os.path.join(tempfile.gettempdir(), "tf3d_tft_logo.png")
-    lg = svg_png(os.path.join(WEBSITE, "public", "triplef3d-logo-stacked-for-dark-bg.svg"), *logo_box, tmp)
+    svg = open(os.path.join(WEBSITE, "public", "triplef3d-logo-stacked-for-dark-bg.svg"), encoding="utf-8").read()
+    svg = re.sub(PINK, ACCENT, re.sub(LIGHT_PINK, LIGHT, svg, flags=re.I), flags=re.I)
+    tsvg = os.path.join(tempfile.gettempdir(), "tf3d_tft_logo.svg")
+    open(tsvg, "w", encoding="utf-8").write(svg)
+    lg = svg_png(tsvg, *logo_box, tmp)
     im.paste(lg, ((size[0] - lg.width) // 2, (size[1] - lg.height) // 2 - 6), lg)
     im.save(dst, "BMP")
 
@@ -102,13 +112,13 @@ def config(src, dst, bed):
         ("title_background_color", "0x1D1F27"),
         ("menu_background_color", "0x111217"),
         ("menu_font_color", "0xFFFFFF"),
-        ("reminder_font_color", "0xFF2E8A"),
-        ("status_font_color", "0xFFB8D6"),
+        ("reminder_font_color", "0x" + ACCENT),
+        ("status_font_color", "0x" + LIGHT),
         ("status_xyz_bg_color", "0x2A2C36"),
         ("list_border_color", "0x3A3D4A"),
         ("list_button_bg_color", "0x2A2C36"),
-        ("mesh_min_color", "0xFFB8D6"),
-        ("mesh_max_color", "0xFF2E8A"),
+        ("mesh_min_color", "0x" + LIGHT),
+        ("mesh_max_color", "0x" + ACCENT),
         ("marlin_background_color", "0x111217"),         # Marlin mode (hold the knob): the 128x64 screen
         ("marlin_font_color", "0xFFFFFF"),
         ("marlin_show_title", "1"),
@@ -152,7 +162,12 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("btt", nargs="?", default=DEFAULT_BTT)
     ap.add_argument("--bed", type=int, default=210, choices=(210, 300))
+    ap.add_argument("--printer", choices=sorted(PRINTERS), help="a printer's own colours")
     a = ap.parse_args()
+    global ACCENT, LIGHT, OUT
+    if a.printer:
+        ACCENT, LIGHT = PRINTERS[a.printer]
+        OUT = OUT + "-" + a.printer
     sd = os.path.join(a.btt, "Copy to SD Card root directory to update")
     if not os.path.isdir(sd):
         sys.exit(f"BTT TouchScreenFirmware not found at {a.btt} (git clone https://github.com/bigtreetech/BIGTREETECH-TouchScreenFirmware)")
@@ -180,7 +195,7 @@ def main():
         n += 1
 
     config(os.path.join(sd, "config.ini"), os.path.join(OUT, "config.ini"), a.bed)
-    print(f"{OUT}: {', '.join(bins)}, {n} images, config.ini (bed {a.bed})")
+    print(f"{OUT}: {', '.join(bins)}, {n} images, config.ini (bed {a.bed}, accent #{ACCENT})")
 
 
 if __name__ == "__main__":

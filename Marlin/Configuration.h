@@ -72,7 +72,7 @@
  *           12V PSU, MK2B heatbed + textured PEI, 20x4 Smart Controller,
  *           ESP-01 WiFi (ESP3D) on Serial3. Build volume 210 x 210 x 200.
  */
-#define ESCALOPLAB_FW_VERSION "1.9.1"   // X.Y.Z: the ESP-01 compares it numerically (release tag firmware-vX.Y.Z)
+#define ESCALOPLAB_FW_VERSION "1.9.2"   // X.Y.Z: the ESP-01 compares it numerically (release tag firmware-vX.Y.Z)
 #define ESCALOPLAB_VARIANT    ""        // "" = standard v80; a variant build sets its name (escaloplab/variants)
 #define ESCALOPLAB_VARIANT_LABEL ""     // " (300-bowden)" in a variant build: M115 shows it, Escalop Workshop reads it
 #define DETAILED_BUILD_VERSION SHORT_BUILD_VERSION " TripleF3D-" ESCALOPLAB_FW_VERSION ESCALOPLAB_VARIANT_LABEL
@@ -1189,9 +1189,9 @@
 #endif
 
 // Mechanical endstop with COM to ground and NC to Signal uses "false" here (most common setup).
-#define X_MIN_ENDSTOP_INVERTING false // Set to true to invert the logic of the endstop.
+#define X_MIN_ENDSTOP_INVERTING true  // TripleF3D 1.9.2: the X switch reads the other way round (owner, Dec 2026)
 #define Y_MIN_ENDSTOP_INVERTING true  // TripleF3D: the Y switch reads the other way round (owner, Dec 2026)
-#define Z_MIN_ENDSTOP_INVERTING false // Set to true to invert the logic of the endstop.
+#define Z_MIN_ENDSTOP_INVERTING true  // TripleF3D 1.9.2: the Z switch (on D15) reads the other way round (owner, Dec 2026)
 #define I_MIN_ENDSTOP_INVERTING false // Set to true to invert the logic of the endstop.
 #define J_MIN_ENDSTOP_INVERTING false // Set to true to invert the logic of the endstop.
 #define K_MIN_ENDSTOP_INVERTING false // Set to true to invert the logic of the endstop.
