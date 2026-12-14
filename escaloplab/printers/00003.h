@@ -14,21 +14,25 @@
   #define X_DIR_PIN     34
   #define X_ENABLE_PIN  30
   // 1.9.4: Z homes onto the piezo sensor (on the Z endstop input), which needs a firm tap: both touches at full
-  // speed. 1.9.5 (owner: "way faster"): 20 mm/s (was 10; 4 then 1 before 1.9.4), Z top speed 25 mm/s and Z
-  // acceleration 300 mm/s^2 so it reaches that speed within 1 mm. If the Z motors grind/stall, go back down.
+  // speed. 1.9.5 (owner: "way faster"): 20 mm/s (was 10; 4 then 1 before 1.9.4), Z acceleration 300 mm/s^2 so it
+  // reaches that speed within 1.5 mm. 1.9.8 (owner: faster still, so the piezo triggers): 30 mm/s, Z top speed
+  // 35 mm/s. If the Z motors grind/stall, go back down.
   #undef HOMING_FEEDRATE_MM_M
-  #define HOMING_FEEDRATE_MM_M { (50*60), (50*60), (20*60) }
+  #define HOMING_FEEDRATE_MM_M { (50*60), (50*60), (30*60) }
   #undef DEFAULT_MAX_FEEDRATE
-  #define DEFAULT_MAX_FEEDRATE { 200, 200, 25, 50 }
+  #define DEFAULT_MAX_FEEDRATE { 200, 200, 35, 50 }
   #undef DEFAULT_MAX_ACCELERATION
   #define DEFAULT_MAX_ACCELERATION { 2000, 2000, 300, 5000 }
   #undef Z_PROBE_FEEDRATE_FAST
-  #define Z_PROBE_FEEDRATE_FAST (20*60)
+  #define Z_PROBE_FEEDRATE_FAST (30*60)   // homing with the probe and G29 use this too
   #undef Z_PROBE_FEEDRATE_SLOW
   #define Z_PROBE_FEEDRATE_SLOW Z_PROBE_FEEDRATE_FAST
   // 1.9.6: lift 5 mm before homing X/Y (the nozzle is the probe: never drag it), and to 10 mm once Z is homed
   #define Z_HOMING_HEIGHT  5
   #define Z_AFTER_HOMING  10
+  // 1.9.8: G29 probes only the 4 corners (2 x 2 grid, PROBING_MARGIN from the edges)
+  #undef GRID_MAX_POINTS_X
+  #define GRID_MAX_POINTS_X 2
   #undef ESCALOPLAB_VARIANT
   #define ESCALOPLAB_VARIANT "00003"
   #undef ESCALOPLAB_VARIANT_LABEL
