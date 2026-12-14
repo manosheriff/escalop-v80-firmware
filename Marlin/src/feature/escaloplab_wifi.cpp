@@ -560,6 +560,9 @@ void EscWifi::M9110(char *p) {
 
   uint32_t total = 0;
   const millis_t t_start = millis();
+  // 1.9.15 diagnostics: what went wrong with damaged packets (printed as an "Error:" line, which the ESP-01 logs)
+  uint16_t n_bad = 0, n_short = 0, n_crc = 0;
+  char first_bad[48] = "";
   millis_t next_lcd = t_start + 500, next_temp = t_start;
   PGM_P fail = nullptr;                                 // "#X <reason>" when set
   bool done = false;
@@ -590,17 +593,29 @@ void EscWifi::M9110(char *p) {
       if (len == 0xFFFF) { fail = PSTR("ABORT"); break; }
       if (len > sizeof(xfer_buf)) ok = false;
     }
+    uint16_t got = 0;
     for (uint16_t i = 0; ok && i < len; ++i) {
       const int16_t d = rx_byte(200);
-      if (d < 0) ok = false; else xfer_buf[i] = d;
+      if (d < 0) ok = false; else { xfer_buf[i] = d; ++got; }
     }
     int16_t clo = -1, chi = -1;
     if (ok) { clo = rx_byte(200); chi = clo < 0 ? -1 : rx_byte(200); ok = chi >= 0; }
+    const bool complete = ok;
 
+    uint16_t crc = 0;
     if (ok) {                                           // CRC over the two length bytes and the data
-      uint16_t crc = crc_step(crc_step(0xFFFF, len & 0xFF), len >> 8);
+      crc = crc_step(crc_step(0xFFFF, len & 0xFF), len >> 8);
       for (uint16_t i = 0; i < len; ++i) crc = crc_step(crc, xfer_buf[i]);
       ok = crc == (uint16_t(clo) | (uint16_t(chi) << 8));
+    }
+
+    if (!ok) {
+      ++n_bad;
+      if (complete) ++n_crc; else ++n_short;
+      if (!first_bad[0])
+        sprintf_P(first_bad, PSTR("len%u(%02X %02X) got%u crc%04X/%02X%02X d%02X%02X%02X%02X"),
+                  len, c & 0xFF, c2 & 0xFF, got, crc, chi & 0xFF, clo & 0xFF,
+                  xfer_buf[0], xfer_buf[1], xfer_buf[2], xfer_buf[3]);
     }
 
     if (!ok) {                                          // let the line go quiet, then ask for it again
@@ -637,6 +652,10 @@ void EscWifi::M9110(char *p) {
 
   const millis_t ms = _MAX(millis() - t_start, 1UL);
   SERIAL_ECHOLNPGM("echo:M9110 ", total, " bytes in ", ms, " ms = ", total / ms, " KB/s");
+  if (n_bad)                                            // 1.9.15 diagnostics (fe framing, dor overrun, drop full)
+    SERIAL_ECHOLNPGM("Error:M9110 bad ", n_bad, " short ", n_short, " crc ", n_crc,
+                     " fe ", MYSERIAL1.framing_errors(), " dor ", MYSERIAL1.buffer_overruns(), " drop ", MYSERIAL1.dropped(),
+                     " first ", first_bad);
 
   EscWifiUI::transfer_done();
 }

@@ -2436,6 +2436,10 @@
   // Enable this option to collect and display the number
   // of dropped bytes after a file transfer to SD.
   //#define SERIAL_STATS_DROPPED_RX
+  // TripleF3D 1.9.15: count receive errors (shown after each Wi-Fi transfer, see M9110)
+  #define SERIAL_STATS_DROPPED_RX
+  #define SERIAL_STATS_RX_BUFFER_OVERRUNS
+  #define SERIAL_STATS_RX_FRAMING_ERRORS
 #endif
 
 // Monitor RX buffer usage
