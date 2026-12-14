@@ -1,7 +1,7 @@
 From be28b4b0d5e99bc25999957c1adca8ce93b50296 Mon Sep 17 00:00:00 2001
 From: TripleF3D <noreply@triplef3d.com>
 Date: Mon, 14 Dec 2026 18:29:58 +0200
-Subject: [PATCH 1/4] TripleF3D: Network menu (Wi-Fi status, network list,
+Subject: [PATCH 1/5] TripleF3D: Network menu (Wi-Fi status, network list,
  password keyboard, updates)
 
 ---
@@ -752,7 +752,7 @@ index d051730..8d71391 100644
 From 0c3bad00d2e391f6ca8fed2fcad18ef359a9b3db Mon Sep 17 00:00:00 2001
 From: TripleF3D <noreply@triplef3d.com>
 Date: Mon, 14 Dec 2026 20:19:23 +0200
-Subject: [PATCH 2/4] TripleF3D: separate Wi-Fi and Firmware menus, real
+Subject: [PATCH 2/5] TripleF3D: separate Wi-Fi and Firmware menus, real
  printer state, update check results
 
 ---
@@ -1216,7 +1216,7 @@ index 1524291..1ee2300 100644
 From 263e08b6cf1add78c1744e855908989b966da20f Mon Sep 17 00:00:00 2001
 From: TripleF3D <noreply@triplef3d.com>
 Date: Mon, 14 Dec 2026 21:04:37 +0200
-Subject: [PATCH 3/4] TripleF3D: Firmware menu shows check time, install
+Subject: [PATCH 3/5] TripleF3D: Firmware menu shows check time, install
  progress through the restart, and the result
 
 ---
@@ -1410,7 +1410,7 @@ index 212ee5e..0fad445 100644
 From 087e5fceeef92fa582b1adeaa2765455a13a2330 Mon Sep 17 00:00:00 2001
 From: TripleF3D <noreply@triplef3d.com>
 Date: Mon, 14 Dec 2026 21:59:16 +0200
-Subject: [PATCH 4/4] TripleF3D: Wi-Fi scan shows its stage, asks again, says
+Subject: [PATCH 4/5] TripleF3D: Wi-Fi scan shows its stage, asks again, says
  why it failed
 
 ---
@@ -1486,6 +1486,73 @@ index 0fad445..69ad0e5 100644
          storeCmd("M9120 NETS\n");
        }
      }
+-- 
+2.52.0.windows.1
+
+
+From 73c8d8b589365f7fd13a308bc725338acb0bfd6b Mon Sep 17 00:00:00 2001
+From: manosheriff <manoosherif@hotmail.com>
+Date: Tue, 15 Dec 2026 00:16:04 +0200
+Subject: [PATCH 5/5] TripleF3D: Print opens the printer's SD card directly; no
+ TFT SD (the slot is shared with the printer over EXP2)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AXuTqmdvh5524seAh8d7Qf
+---
+ TFT/src/User/Menu/Print.c | 21 +++++++++++++++++++--
+ 1 file changed, 19 insertions(+), 2 deletions(-)
+
+diff --git a/TFT/src/User/Menu/Print.c b/TFT/src/User/Menu/Print.c
+index 5a94702..1078771 100644
+--- a/TFT/src/User/Menu/Print.c
++++ b/TFT/src/User/Menu/Print.c
+@@ -383,12 +383,25 @@ void menuPrint(void)
+     goto selectEnd;
+   }
+ 
++  // TripleF3D: the screen's only SD slot is also the printer's card (EXP2). Reading it from the screen at the same
++  // time as the printer corrupts what both see, so Print always opens the printer's card and "TFT SD" is gone.
++  if (infoMachineSettings.onboardSD == ENABLED)
++  {
++    infoFile.onboardSource = BOARD_SD;
++    list_mode = true;  // force list mode in onboard media
++    infoFile.source = FS_ONBOARD_MEDIA;
++
++    REPLACE_MENU(menuPrintFromSource);
++
++    goto selectEnd;
++  }
++
+   MENUITEMS sourceSelItems = {
+     // title
+     LABEL_PRINT,
+     // icon                          label
+     {
+-      {ICON_ONTFT_SD,                LABEL_TFT_SD},
++      {ICON_NULL,                    LABEL_NULL},  // TripleF3D: no TFT SD (shared with the printer)
+       #ifdef USB_FLASH_DRIVE_SUPPORT
+         {ICON_USB_DISK,                LABEL_TFT_USB},
+       #else
+@@ -425,7 +438,10 @@ void menuPrint(void)
+ 
+     switch (key_num)
+     {
+-      case PRINT_KEY_TFT_SD:
++      case PRINT_KEY_TFT_SD:  // TripleF3D: removed (the card belongs to the printer)
++        break;
++
++      #if 0
+         #ifdef SD_CD_PIN
+           if (!volumeExists(FS_TFT_SD))
+           {
+@@ -443,6 +459,7 @@ void menuPrint(void)
+           goto selectEnd;
+         }
+         break;
++      #endif
+ 
+       #ifdef USB_FLASH_DRIVE_SUPPORT
+         case PRINT_KEY_TFT_USB:
 -- 
 2.52.0.windows.1
 
