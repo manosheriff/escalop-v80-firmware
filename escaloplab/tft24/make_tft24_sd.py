@@ -146,7 +146,14 @@ def config(src, dst, bed):
         ("heated_chamber", "0"),
         ("ext_count", "1"),
         ("fan_count", "1"),
-        ("max_temp", "T0:260 T1:260 T2:260 T3:260 T4:260 T5:260 BED:110 CHAMBER:60"),   # below Marlin's HEATER_0_MAXTEMP 275 and BED_MAXTEMP 120
+        ("max_temp", "T0:220 T1:220 T2:220 T3:220 T4:220 T5:220 BED:70 CHAMBER:60"),   # Marlin's limits (1.9.10): nozzle 220, bed 70
+        # preheat buttons within those limits (BTT's ABS and NYLON need more heat than the v80 allows)
+        ("preheat_name_1", "PLA"), ("preheat_temp_1", "T205 B60"),
+        ("preheat_name_2", "PETG"), ("preheat_temp_2", "T220 B70"),
+        ("preheat_name_3", "PLA+"), ("preheat_temp_3", "T215 B60"),
+        ("preheat_name_4", "WOOD"), ("preheat_temp_4", "T190 B55"),
+        ("preheat_name_5", "TPU"), ("preheat_temp_5", "T220 B50"),
+        ("preheat_name_6", "BED"), ("preheat_temp_6", "T0 B60"),
         ("size_min", size[0]),
         ("size_max", size[1]),
         ("onboard_sd", "1"),
