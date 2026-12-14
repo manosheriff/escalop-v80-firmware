@@ -186,7 +186,7 @@ void EscWifi::boot() {
 // Notices (M9108)
 //
 // TripleF3D 1.9.11: the touch screen's Firmware menu shows how the last update check went (M9120 FW)
-enum TftFw : uint8_t { FW_IDLE, FW_CHECKING, FW_OK, FW_NONET, FW_FAIL, FW_DL, FW_NEW, FW_INSTALL };
+enum TftFw : uint8_t { FW_IDLE, FW_CHECKING, FW_OK, FW_NONET, FW_FAIL, FW_DL, FW_NEW, FW_INSTALL, FW_DONE, FW_INSTFAIL };
 static TftFw tft_fw = FW_IDLE;
 //
 static const char nt_nosd[]       PROGMEM = "NOSD",       tx_nosd[]       PROGMEM = "Insert the SD card to print over Wi-Fi",
@@ -296,6 +296,7 @@ void EscWifi::gcode(const uint16_t codenum, char *arg) {
       if (!r || !is_version(v)) break;
       const bool ok = !strcmp_P(r, PSTR("OK"));
       if (!ok && strcmp_P(r, PSTR("FAIL"))) break;
+      tft_fw = ok ? FW_DONE : FW_INSTFAIL;
       EscWifiUI::on_result(ok, v);
     } break;
 
@@ -408,10 +409,10 @@ void EscWifi::M9120(char *arg) {
   //   M9120 NETS           -> TF3D:NETS <done 0|1> <count>, then TF3D:NET <index> <rssi> <lock 0|1> <name>
   //   M9120 PWC / PW <hex> -> clear / append to the password (hex of its UTF-8 bytes, in pieces: G-code lines are short)
   //   M9120 JOIN <index>   -> join network <index> of the last scan with that password
-  //   M9120 FW             -> TF3D:FW <installed> <IDLE|CHECKING|OK|NONET|FAIL|DL|NEW|INSTALL|NOMODULE> <percent> <offer|->
+  //   M9120 FW             -> TF3D:FW <installed> <IDLE|CHECKING|OK|NONET|FAIL|DL|NEW|INSTALL|DONE|INSTFAIL|NOMODULE> <percent> <offer|->
   static char tft_pass[ESC_WIFI_PASS_LEN + 1];
   if (!strcmp_P(what, PSTR("FW"))) {
-    static const char fw_names[] PROGMEM = "IDLE\0CHECKING\0OK\0NONET\0FAIL\0DL\0NEW\0INSTALL";
+    static const char fw_names[] PROGMEM = "IDLE\0CHECKING\0OK\0NONET\0FAIL\0DL\0NEW\0INSTALL\0DONE\0INSTFAIL";
     PGM_P st = PSTR("NOMODULE");
     if (heard) { st = fw_names; for (uint8_t i = 0; i < uint8_t(tft_fw); ++i) st += strlen_P(st) + 1; }
     SERIAL_ECHOPGM("TF3D:FW " ESCALOPLAB_FW_VERSION " ");
@@ -502,12 +503,15 @@ void EscWifi::M9120(char *arg) {
     say(PSTR("Checking for firmware updates..."));
   }
   else if (!strcmp_P(what, PSTR("UPDATE"))) {
-    if (!offer[0])          say(PSTR("No update offered yet: Check for updates first"));
-    else if (is_printing()) say(PSTR("Finish the print first, then install the update"));
+    // 1.9.13: no "check first" here. The offer lives in RAM and is lost if the board restarts after the check, but
+    // the ESP-01 keeps the downloaded firmware: it decides (M9105 INSTALL, or M9106 FAIL when it has nothing ready).
+    if (is_printing()) say(PSTR("Finish the print first, then install the update"));
     else {
       offer_pending = false;
+      tft_fw = FW_INSTALL;
       send(F("UPDATE"));
-      say(PSTR("Updating to %s over Wi-Fi. Don't turn off the printer"), offer);
+      if (offer[0]) say(PSTR("Updating to %s over Wi-Fi. Don't turn off the printer"), offer);
+      else          say(PSTR("Installing the downloaded firmware. Don't turn off the printer"));
     }
   }
 }
