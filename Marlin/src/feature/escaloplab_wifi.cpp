@@ -423,8 +423,8 @@ void EscWifi::M9120(char *arg) {
     if (heard) { st = fw_names; for (uint8_t i = 0; i < uint8_t(tft_fw); ++i) st += strlen_P(st) + 1; }
     SERIAL_ECHOPGM("TF3D:FW " ESCALOPLAB_FW_VERSION " ");
     serial_print_P(st);
-    SERIAL_ECHO(' '); SERIAL_ECHO(int(stage_pct));
-    SERIAL_ECHO(' '); SERIAL_ECHOLN(offer[0] ? offer : "-");
+    SERIAL_CHAR(' '); SERIAL_ECHO(int(stage_pct));
+    SERIAL_CHAR(' '); SERIAL_ECHOLN(offer[0] ? offer : "-");
     return;
   }
   if (!strcmp_P(what, PSTR("INFO"))) {
@@ -440,9 +440,9 @@ void EscWifi::M9120(char *arg) {
     if (heard) { st = st_names; for (uint8_t i = 0; i < uint8_t(state); ++i) st += strlen_P(st) + 1; }
     SERIAL_ECHOPGM("TF3D:WIFI ");
     serial_print_P(st);
-    SERIAL_ECHO(' '); SERIAL_ECHO(ip[0] ? ip : "-");
-    SERIAL_ECHO(' '); SERIAL_ECHO(offer[0] ? offer : "-");
-    SERIAL_ECHO(' '); SERIAL_ECHOLN(state == W_AP ? ap_name : ssid);
+    SERIAL_CHAR(' '); SERIAL_ECHO(ip[0] ? ip : "-");
+    SERIAL_CHAR(' '); SERIAL_ECHO(offer[0] ? offer : "-");
+    SERIAL_CHAR(' '); SERIAL_ECHOLN(state == W_AP ? ap_name : ssid);
     return;
   }
   //   (1.9.14: TF3D:NETS <done> <count> <stage: 0 idle, 1 asked the module, 2 receiving, 3 done>)
