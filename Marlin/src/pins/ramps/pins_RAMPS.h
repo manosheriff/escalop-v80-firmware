@@ -142,9 +142,15 @@
 //
 // Steppers
 //
-#define X_STEP_PIN                            54  // (A0)
-#define X_DIR_PIN                             55  // (A1)
-#define X_ENABLE_PIN                          38
+#ifndef X_STEP_PIN                                // TripleF3D: a printer file can move X to another socket
+  #define X_STEP_PIN                          54  // (A0)
+#endif
+#ifndef X_DIR_PIN
+  #define X_DIR_PIN                           55  // (A1)
+#endif
+#ifndef X_ENABLE_PIN
+  #define X_ENABLE_PIN                        38
+#endif
 #ifndef X_CS_PIN
   #define X_CS_PIN                       AUX3_06
 #endif
