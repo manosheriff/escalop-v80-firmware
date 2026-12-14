@@ -29,12 +29,23 @@
   #define Z_PROBE_FEEDRATE_FAST (20*60)   // homing with the probe and G29 use this too
   #undef Z_PROBE_FEEDRATE_SLOW
   #define Z_PROBE_FEEDRATE_SLOW Z_PROBE_FEEDRATE_FAST
-  // 1.9.6: lift 5 mm before homing X/Y (the nozzle is the probe: never drag it), and to 10 mm once Z is homed
+  // 1.9.6: lift 5 mm before homing X/Y (the nozzle is the probe: never drag it), and up again once Z is homed:
+  // 10 mm, 30 mm from 1.9.12 (owner)
   #define Z_HOMING_HEIGHT  5
-  #define Z_AFTER_HOMING  10
-  // 1.9.8: G29 probes only the 4 corners (2 x 2 grid, PROBING_MARGIN from the edges)
+  #define Z_AFTER_HOMING  30
+  // 1.9.8: G29 probes only the 4 corners (2 x 2 grid). 1.9.12: over the piezos, measured by the owner with Move Axis:
+  // back ones at X 12 / X 180, Y 176. The grid is a rectangle, so X 12 to 180 at the front too (front Y stays 10).
   #undef GRID_MAX_POINTS_X
   #define GRID_MAX_POINTS_X 2
+  #define PROBING_MARGIN_LEFT   12                  // X 12
+  #define PROBING_MARGIN_RIGHT  (X_BED_SIZE - 180)  // X 180
+  #define PROBING_MARGIN_FRONT  10                  // Y 10
+  #define PROBING_MARGIN_BACK   (Y_BED_SIZE - 176)  // Y 176
+  // 1.9.12: Z homes where leveling starts (its first point, front left), over a piezo
+  #undef Z_SAFE_HOMING_X_POINT
+  #define Z_SAFE_HOMING_X_POINT 12
+  #undef Z_SAFE_HOMING_Y_POINT
+  #define Z_SAFE_HOMING_Y_POINT 10
   #undef ESCALOPLAB_VARIANT
   #define ESCALOPLAB_VARIANT "00003"
   #undef ESCALOPLAB_VARIANT_LABEL
