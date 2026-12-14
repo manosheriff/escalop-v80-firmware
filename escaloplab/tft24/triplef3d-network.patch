@@ -1,7 +1,7 @@
 From be28b4b0d5e99bc25999957c1adca8ce93b50296 Mon Sep 17 00:00:00 2001
 From: TripleF3D <noreply@triplef3d.com>
 Date: Mon, 14 Dec 2026 18:29:58 +0200
-Subject: [PATCH 1/3] TripleF3D: Network menu (Wi-Fi status, network list,
+Subject: [PATCH 1/4] TripleF3D: Network menu (Wi-Fi status, network list,
  password keyboard, updates)
 
 ---
@@ -752,7 +752,7 @@ index d051730..8d71391 100644
 From 0c3bad00d2e391f6ca8fed2fcad18ef359a9b3db Mon Sep 17 00:00:00 2001
 From: TripleF3D <noreply@triplef3d.com>
 Date: Mon, 14 Dec 2026 20:19:23 +0200
-Subject: [PATCH 2/3] TripleF3D: separate Wi-Fi and Firmware menus, real
+Subject: [PATCH 2/4] TripleF3D: separate Wi-Fi and Firmware menus, real
  printer state, update check results
 
 ---
@@ -1216,7 +1216,7 @@ index 1524291..1ee2300 100644
 From 263e08b6cf1add78c1744e855908989b966da20f Mon Sep 17 00:00:00 2001
 From: TripleF3D <noreply@triplef3d.com>
 Date: Mon, 14 Dec 2026 21:04:37 +0200
-Subject: [PATCH 3/3] TripleF3D: Firmware menu shows check time, install
+Subject: [PATCH 3/4] TripleF3D: Firmware menu shows check time, install
  progress through the restart, and the result
 
 ---
@@ -1403,6 +1403,89 @@ index 212ee5e..0fad445 100644
          break;
  
        default:
+-- 
+2.52.0.windows.1
+
+
+From 087e5fceeef92fa582b1adeaa2765455a13a2330 Mon Sep 17 00:00:00 2001
+From: TripleF3D <noreply@triplef3d.com>
+Date: Mon, 14 Dec 2026 21:59:16 +0200
+Subject: [PATCH 4/4] TripleF3D: Wi-Fi scan shows its stage, asks again, says
+ why it failed
+
+---
+ TFT/src/User/Menu/Network.c | 20 +++++++++++++++++---
+ 1 file changed, 17 insertions(+), 3 deletions(-)
+
+diff --git a/TFT/src/User/Menu/Network.c b/TFT/src/User/Menu/Network.c
+index 0fad445..69ad0e5 100644
+--- a/TFT/src/User/Menu/Network.c
++++ b/TFT/src/User/Menu/Network.c
+@@ -24,6 +24,8 @@ static struct
+   uint8_t  count;
+   NET_ITEM nets[NET_MAX];
+   uint8_t  netsSeq;
++  uint8_t  scanStage;      // from the printer: 0 idle, 1 asked the module, 2 receiving, 3 done
++  bool     scanTimedOut;
+   char     fwVersion[12];  // the printer's firmware (M9120 FW)
+   char     fwState[10];    // IDLE CHECKING OK NONET FAIL DL NEW INSTALL NOMODULE; "" = no answer yet
+   uint8_t  fwPct;
+@@ -115,6 +117,8 @@ void networkParseAck(const char * line)
+     net.scanDone = word[0] == '1';
+     nextWord(&p, word, sizeof(word));
+     net.count = MIN(atoi(word), NET_MAX);
++    nextWord(&p, word, sizeof(word));
++    net.scanStage = atoi(word);
+     net.netsSeq++;
+   }
+   else if (strcmp(word, "NET") == 0)  // NET <index> <rssi> <lock> <name>
+@@ -373,6 +377,8 @@ static uint32_t scanStarted;
+ static void startScan(void)
+ {
+   net.scanDone = false;
++  net.scanTimedOut = false;
++  net.scanStage = 0;
+   net.count = 0;
+   net.netsSeq++;
+   scanStarted = OS_GetTimeMs();
+@@ -411,11 +417,13 @@ static void menuNetworkList(void)
+           itemCount++;
+         }
+ 
+-        title.address = net.count ? "Choose Wi-Fi network" : "No Wi-Fi networks found";
++        title.address = net.count ? "Choose Wi-Fi network" :
++                        net.scanTimedOut ? (net.scanStage == 2 ? "Networks didn't arrive: search again" : "Wi-Fi module didn't answer: search again") :
++                        "No Wi-Fi networks found";
+       }
+       else
+       {
+-        title.address = "Searching for Wi-Fi networks...";
++        title.address = net.scanStage == 2 ? "Receiving Wi-Fi networks..." : "Searching for Wi-Fi networks...";
+       }
+ 
+       items[itemCount].icon = CHARICON_REDO;
+@@ -456,14 +464,20 @@ static void menuNetworkList(void)
+     {
+       nextNetsAsk = OS_GetTimeMs() + 1000;
+ 
+-      if (OS_GetTimeMs() - scanStarted > 25000)  // no answer: show an empty list
++      if (OS_GetTimeMs() - scanStarted > 30000)  // no answer: say so
+       {
+         net.scanDone = true;
++        net.scanTimedOut = true;
+         net.count = 0;
+         net.netsSeq++;
+       }
+       else
+       {
++        const uint32_t waited = OS_GetTimeMs() - scanStarted;
++
++        if (net.scanStage < 2 && ((waited > 8000 && waited < 9000) || (waited > 16000 && waited < 17000)))
++          storeCmd("M9120 SCAN\n");  // the module didn't answer yet: ask again
++
+         storeCmd("M9120 NETS\n");
+       }
+     }
 -- 
 2.52.0.windows.1
 

@@ -186,6 +186,7 @@ void EscWifi::boot() {
 // Notices (M9108)
 //
 // TripleF3D 1.9.11: the touch screen's Firmware menu shows how the last update check went (M9120 FW)
+static millis_t scan_list_ms;                       // when M9102 came (the touch screen's list, M9120 NETS)
 enum TftFw : uint8_t { FW_IDLE, FW_CHECKING, FW_OK, FW_NONET, FW_FAIL, FW_DL, FW_NEW, FW_INSTALL, FW_DONE, FW_INSTFAIL };
 static TftFw tft_fw = FW_IDLE;
 //
@@ -240,6 +241,7 @@ void EscWifi::gcode(const uint16_t codenum, char *arg) {
       if (!parse_int(token(p), n) || !WITHIN(n, 0, ESC_WIFI_MAX_NETS)) break;
       scan_count = n;
       scan_got = 0;
+      scan_list_ms = millis();
       scan = n ? SCAN_LIST : SCAN_DONE;
       EscWifiUI::on_scan();
     } break;
@@ -422,6 +424,13 @@ void EscWifi::M9120(char *arg) {
     return;
   }
   if (!strcmp_P(what, PSTR("INFO"))) {
+    // 1.9.14: ask the ESP-01 for a fresh M9101 (at most every 5 s). Without it the state stays unknown after the
+    // board restarts (e.g. a firmware update) and the touch screen said "Not connected" while Wi-Fi was on.
+    static millis_t next_state_ask = 0;
+    if (heard && (state == W_NONE || ELAPSED(millis(), next_state_ask))) {
+      next_state_ask = millis() + 5000;
+      send(F("STATE"));
+    }
     static const char st_names[] PROGMEM = "NONE\0AP\0JOIN\0ON\0OFF\0BADPW";
     PGM_P st = PSTR("NOMODULE");
     if (heard) { st = st_names; for (uint8_t i = 0; i < uint8_t(state); ++i) st += strlen_P(st) + 1; }
@@ -432,9 +441,16 @@ void EscWifi::M9120(char *arg) {
     SERIAL_ECHO(' '); SERIAL_ECHOLN(state == W_AP ? ap_name : ssid);
     return;
   }
+  //   (1.9.14: TF3D:NETS <done> <count> <stage: 0 idle, 1 asked the module, 2 receiving, 3 done>)
   if (!strcmp_P(what, PSTR("NETS"))) {
+    if (scan == SCAN_LIST && scan_got && ELAPSED(millis(), scan_list_ms + 3000)) {
+      uint8_t n = 0;                                  // keep the networks that arrived, in order
+      for (uint8_t i = 0; i < scan_count; ++i) if (TEST(scan_got, i)) nets[n++] = nets[i];
+      scan_count = n;
+      scan = SCAN_DONE;
+    }
     const bool done = scan == SCAN_DONE;
-    SERIAL_ECHOLNPGM("TF3D:NETS ", int(done), " ", done ? int(scan_count) : 0);
+    SERIAL_ECHOLNPGM("TF3D:NETS ", int(done), " ", done ? int(scan_count) : 0, " ", int(scan));
     if (done) for (uint8_t i = 0; i < scan_count; ++i)
       SERIAL_ECHOLNPGM("TF3D:NET ", i, " ", nets[i].rssi, " ", int(nets[i].lock), " ", nets[i].name);
     return;
