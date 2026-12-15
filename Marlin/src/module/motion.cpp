@@ -1710,6 +1710,11 @@ void prepare_line_to_destination() {
   /**
    * Home an individual linear axis
    */
+  #if ENABLED(ESCALOPLAB_PIEZO_PROBE)
+    // TripleF3D 1.9.20: a re-tap that doesn't kill when nothing triggers (see homeaxis)
+    static bool piezo_soft_home, piezo_soft_hit;
+  #endif
+
   void do_homing_move(const AxisEnum axis, const float distance, const feedRate_t fr_mm_s=0.0, const bool final_approach=true) {
     DEBUG_SECTION(log_move, "do_homing_move", DEBUGGING(LEVELING));
 
@@ -1788,6 +1793,10 @@ void prepare_line_to_destination() {
         if (axis == Z_AXIS && final_approach) probe.set_probing_paused(false);
       #endif
 
+      #if ENABLED(ESCALOPLAB_PIEZO_PROBE)
+        if (piezo_soft_home) { piezo_soft_hit = endstops.trigger_state(); endstops.hit_on_purpose(); }
+        else
+      #endif
       endstops.validate_homing_move();
 
       // Re-enable stealthChop if used. Disable diag1 pin on driver.
@@ -2039,6 +2048,25 @@ void prepare_line_to_destination() {
     if (DEBUGGING(LEVELING)) DEBUG_ECHOLNPGM("Home Fast: ", move_length, "mm");
     do_homing_move(axis, move_length, 0.0, !use_probe_bump);
 
+    #if ENABLED(ESCALOPLAB_PIEZO_PROBE)
+      // TripleF3D 1.9.20: Z motor vibration can set off the piezo before the nozzle reaches the bed. The bed is
+      // always at the same height and vibration isn't, so a tap counts only when the next tap, after backing off
+      // 'bump', lands within 0.5 mm of it. No tap within 2 x bump: the last one was vibration, carry on down.
+      if (axis == Z_AXIS && bump) {
+        for (uint8_t tries = 0;;) {
+          do_homing_move(axis, -bump, z_probe_fast_mm_s, false);              // back off
+          piezo_soft_home = true; piezo_soft_hit = false;
+          do_homing_move(axis, bump * 2, get_homing_bump_feedrate(axis), true); // tap again
+          piezo_soft_home = false;
+          const float travel = ABS(planner.triggered_position_mm(Z_AXIS));
+          if (piezo_soft_hit && ABS(travel - ABS(bump)) <= 0.5f) break;     // two taps agree: that's the bed
+          if (++tries > 5) kill(GET_TEXT_F(MSG_KILL_HOMING_FAILED));
+          SERIAL_ECHOLNPGM("echo:Piezo: false tap ignored");
+          if (!piezo_soft_hit) do_homing_move(axis, move_length, 0.0, false); // carry on down to the bed
+        }
+      }
+      else
+    #endif
     // If a second homing move is configured...
     if (bump) {
       #if ALL(HOMING_Z_WITH_PROBE, BLTOUCH)

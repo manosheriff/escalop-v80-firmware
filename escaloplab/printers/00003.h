@@ -20,13 +20,13 @@
   // so the owner can find the ideal value. Z acceleration 100 mm/s^2 so Z starts gently (its jolt set off the
   // piezo too). Z top speed 40 so tap speeds up to 40 can be tried.
   #undef HOMING_FEEDRATE_MM_M
-  #define HOMING_FEEDRATE_MM_M { (50*60), (50*60), (20*60) }
+  #define HOMING_FEEDRATE_MM_M { (50*60), (50*60), (23*60) }   // 1.9.20: 23 mm/s, the owner's ideal tap speed
   #undef DEFAULT_MAX_FEEDRATE
   #define DEFAULT_MAX_FEEDRATE { 200, 200, 40, 50 }
   #undef DEFAULT_MAX_ACCELERATION
   #define DEFAULT_MAX_ACCELERATION { 2000, 2000, 100, 5000 }
   #undef Z_PROBE_FEEDRATE_FAST
-  #define Z_PROBE_FEEDRATE_FAST (20*60)   // homing with the probe and G29 use this too
+  #define Z_PROBE_FEEDRATE_FAST (23*60)   // homing with the probe and G29 use this too (1.9.20: owner's ideal 23)
   #undef Z_PROBE_FEEDRATE_SLOW
   #define Z_PROBE_FEEDRATE_SLOW Z_PROBE_FEEDRATE_FAST
   // 1.9.6: lift 5 mm before homing X/Y (the nozzle is the probe: never drag it), and up again once Z is homed:

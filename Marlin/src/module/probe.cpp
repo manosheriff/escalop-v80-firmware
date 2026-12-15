@@ -746,7 +746,7 @@ float Probe::run_z_probe(const bool sanity_check/*=true*/) {
     if (try_to_probe(PSTR("FAST"), z_probe_low_point, z_probe_fast_mm_s,
                      sanity_check, Z_CLEARANCE_BETWEEN_PROBES) ) return NAN;
 
-    const float z1 = DIFF_TERN(HAS_DELTA_SENSORLESS_PROBING, current_position.z, largest_sensorless_adj);
+    float z1 = DIFF_TERN(HAS_DELTA_SENSORLESS_PROBING, current_position.z, largest_sensorless_adj);
     if (DEBUGGING(LEVELING)) DEBUG_ECHOLNPGM("1st Probe Z:", z1);
 
     // Raise to give the probe clearance
@@ -839,7 +839,19 @@ float Probe::run_z_probe(const bool sanity_check/*=true*/) {
 
   #elif TOTAL_PROBING == 2
 
-    const float z2 = DIFF_TERN(HAS_DELTA_SENSORLESS_PROBING, current_position.z, largest_sensorless_adj);
+    float z2 = DIFF_TERN(HAS_DELTA_SENSORLESS_PROBING, current_position.z, largest_sensorless_adj);
+
+    #if ENABLED(ESCALOPLAB_PIEZO_PROBE)
+      // TripleF3D 1.9.20: a vibration can set off the piezo above the bed; tap until two taps in a row agree
+      for (uint8_t tries = 0; ABS(z1 - z2) > 0.3f;) {
+        if (++tries > 5) return NAN;
+        SERIAL_ECHOLNPGM("echo:Piezo: false tap ignored");
+        z1 = z2;
+        do_blocking_move_to_z(z2 + Z_CLEARANCE_MULTI_PROBE, z_probe_fast_mm_s);
+        if (try_to_probe(PSTR("SLOW"), z_probe_low_point, z_probe_fast_mm_s, sanity_check, Z_CLEARANCE_MULTI_PROBE)) return NAN;
+        z2 = current_position.z;
+      }
+    #endif
 
     if (DEBUGGING(LEVELING)) DEBUG_ECHOLNPGM("2nd Probe Z:", z2, " Discrepancy:", z1 - z2);
 

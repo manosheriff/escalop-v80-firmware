@@ -23,6 +23,9 @@
 #include "../gcode.h"
 #include "../../MarlinCore.h"
 #include "../../module/planner.h"
+#if ENABLED(ESCALOPLAB_PIEZO_PROBE)
+  #include "../../module/motion.h"
+#endif
 
 #if DISABLED(NO_VOLUMETRICS)
 
@@ -193,7 +196,13 @@ void GcodeSuite::M203() {
   LOOP_LOGICAL_AXES(i)
     if (parser.seenval(AXIS_CHAR(i))) {
       const AxisEnum a = TERN(HAS_EXTRUDERS, (i == E_AXIS ? E_AXIS_N(target_extruder) : (AxisEnum)i), (AxisEnum)i);
-      planner.set_max_feedrate(a, parser.value_axis_units(a));
+      float v = parser.value_axis_units(a);
+      #if ENABLED(ESCALOPLAB_PIEZO_PROBE)
+        // TripleF3D 1.9.19: slicers send "M203 ... Z5" at the start of a print. That also slowed the Z tap for
+        // homing and leveling to 5 mm/s, so a print file can't set Z below the tap speed.
+        if (a == Z_AXIS) NOLESS(v, z_probe_fast_mm_s);
+      #endif
+      planner.set_max_feedrate(a, v);
     }
 }
 
