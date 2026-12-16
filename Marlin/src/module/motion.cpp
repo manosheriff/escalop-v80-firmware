@@ -42,6 +42,22 @@
   #include "probe.h"
 #endif
 
+#if ENABLED(ESCALOPLAB_PIEZO_PROBE)
+  // TripleF3D 1.9.21: before every downward tap. Z powered on and settled (its "clunk" when it powers on sets off
+  // the piezo), then the piezo board quiet for 300 ms (at most 3 s), so a trigger left over can't count as the bed.
+  void piezo_settle() {
+    planner.synchronize();
+    if (!stepper.axis_is_enabled(Z_AXIS)) { stepper.enable_axis(Z_AXIS); safe_delay(400); }
+    const millis_t until = millis() + 3000;
+    millis_t quiet_since = millis();
+    while (PENDING(millis(), until)) {
+      if (PROBE_TRIGGERED()) quiet_since = millis();
+      else if (ELAPSED(millis(), quiet_since + 300)) break;
+      safe_delay(1);
+    }
+  }
+#endif
+
 #if HAS_LEVELING
   #include "../feature/bedlevel/bedlevel.h"
 #endif
@@ -1734,6 +1750,8 @@ void prepare_line_to_destination() {
                   ? TOOL_X_HOME_DIR(active_extruder) : home_dir(axis);
     const bool is_home_dir = (axis_home_dir > 0) == (distance > 0);
 
+    TERN_(ESCALOPLAB_PIEZO_PROBE, if (axis == Z_AXIS && is_home_dir) piezo_settle());
+
     #if ENABLED(SENSORLESS_HOMING)
       sensorless_t stealth_states;
     #endif
@@ -2060,7 +2078,7 @@ void prepare_line_to_destination() {
           piezo_soft_home = false;
           const float travel = ABS(planner.triggered_position_mm(Z_AXIS));
           if (piezo_soft_hit && ABS(travel - ABS(bump)) <= 0.5f) break;     // two taps agree: that's the bed
-          if (++tries > 5) kill(GET_TEXT_F(MSG_KILL_HOMING_FAILED));
+          if (++tries > 19) kill(GET_TEXT_F(MSG_KILL_HOMING_FAILED));  // 1.9.21: 20 (was 6)
           SERIAL_ECHOLNPGM("echo:Piezo: false tap ignored");
           if (!piezo_soft_hit) do_homing_move(axis, move_length, 0.0, false); // carry on down to the bed
         }

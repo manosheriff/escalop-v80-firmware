@@ -33,6 +33,12 @@
   // 10 mm, 30 mm from 1.9.12 (owner)
   #define Z_HOMING_HEIGHT  5
   #define Z_AFTER_HOMING  30
+  // 1.9.21: leveling taps start 3 mm above the bed (was 5): less motor running before each tap, so less vibration
+  // to set off the piezo. Homing backs off 3 mm between its taps too.
+  #undef Z_CLEARANCE_BETWEEN_PROBES
+  #define Z_CLEARANCE_BETWEEN_PROBES 3
+  #undef Z_CLEARANCE_MULTI_PROBE
+  #define Z_CLEARANCE_MULTI_PROBE 3
   // 1.9.8: G29 probes only the 4 corners (2 x 2 grid). 1.9.12: over the piezos, measured by the owner with Move Axis:
   // back ones at X 12 / X 180, Y 176. The grid is a rectangle, so X 12 to 180 at the front too (front Y stays 10).
   #undef GRID_MAX_POINTS_X

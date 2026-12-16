@@ -67,7 +67,8 @@ extern xyz_pos_t cartes;
 
 #if HAS_BED_PROBE
   #if ENABLED(ESCALOPLAB_PIEZO_PROBE)
-    extern feedRate_t z_probe_fast_mm_s;  // TripleF3D: "Z tap speed" (Motion menu): Z homing and probing; not saved
+    extern feedRate_t z_probe_fast_mm_s;
+    void piezo_settle();                  // TripleF3D 1.9.21: see motion.cpp  // TripleF3D: "Z tap speed" (Motion menu): Z homing and probing; not saved
   #else
     constexpr feedRate_t z_probe_fast_mm_s = MMM_TO_MMS(Z_PROBE_FEEDRATE_FAST);
   #endif

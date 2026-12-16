@@ -589,6 +589,8 @@ bool Probe::set_deployed(const bool deploy) {
 bool Probe::probe_down_to_z(const_float_t z, const_feedRate_t fr_mm_s) {
   DEBUG_SECTION(log_probe, "Probe::probe_down_to_z", DEBUGGING(LEVELING));
 
+  TERN_(ESCALOPLAB_PIEZO_PROBE, piezo_settle());  // TripleF3D 1.9.21
+
   #if ALL(HAS_HEATED_BED, WAIT_FOR_BED_HEATER)
     thermalManager.wait_for_bed_heating();
   #endif
@@ -844,7 +846,7 @@ float Probe::run_z_probe(const bool sanity_check/*=true*/) {
     #if ENABLED(ESCALOPLAB_PIEZO_PROBE)
       // TripleF3D 1.9.20: a vibration can set off the piezo above the bed; tap until two taps in a row agree
       for (uint8_t tries = 0; ABS(z1 - z2) > 0.3f;) {
-        if (++tries > 5) return NAN;
+        if (++tries > 9) return NAN;  // 1.9.21: 10 (was 6)
         SERIAL_ECHOLNPGM("echo:Piezo: false tap ignored");
         z1 = z2;
         do_blocking_move_to_z(z2 + Z_CLEARANCE_MULTI_PROBE, z_probe_fast_mm_s);
