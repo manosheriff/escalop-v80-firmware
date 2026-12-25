@@ -2087,7 +2087,7 @@
 
   //#define BABYSTEP_DISPLAY_TOTAL          // Display total babysteps since last G28
 
-  #if ENABLED(ESCALOPLAB_PIEZO_PROBE)
+  #if ENABLED(ESCALOPLAB_PROBE)
     #define BABYSTEP_ZPROBE_OFFSET
   #endif
   //#define BABYSTEP_ZPROBE_OFFSET          // Combine M851 Z and Babystepping

@@ -72,7 +72,7 @@
  *           12V PSU, MK2B heatbed + textured PEI, 20x4 Smart Controller,
  *           ESP-01 WiFi (ESP3D) on Serial3. Build volume 210 x 210 x 200.
  */
-#define ESCALOPLAB_FW_VERSION "1.9.21"   // X.Y.Z: the ESP-01 compares it numerically (release tag firmware-vX.Y.Z)
+#define ESCALOPLAB_FW_VERSION "1.9.22"   // X.Y.Z: the ESP-01 compares it numerically (release tag firmware-vX.Y.Z)
 #define ESCALOPLAB_VARIANT    ""        // "" = standard v80; a variant build sets its name (escaloplab/variants)
 #define ESCALOPLAB_VARIANT_LABEL ""     // " (300-bowden)" in a variant build: M115 shows it, Escalop Workshop reads it
 #define DETAILED_BUILD_VERSION SHORT_BUILD_VERSION " TripleF3D-" ESCALOPLAB_FW_VERSION ESCALOPLAB_VARIANT_LABEL
@@ -124,6 +124,13 @@
   #define ESCALOP_VARIANT_STAGE 0
   #include "escalop_variant.h"
   #undef ESCALOP_VARIANT_STAGE
+#endif
+
+// TripleF3D 1.9.22: ESCALOPLAB_PROBE = the printer has a bed probe (probe, 3x3 bed leveling, Z safe homing, Z offset).
+// ESCALOPLAB_PIEZO_PROBE = that probe is the piezo nozzle sensor (adds the Z tap and false-tap handling).
+// ESCALOPLAB_PROBE_OFFSET { X, Y, Z } = where the probe sits relative to the nozzle (+X right, +Y back).
+#if ENABLED(ESCALOPLAB_PIEZO_PROBE)
+  #define ESCALOPLAB_PROBE
 #endif
 
 /**
@@ -1415,8 +1422,8 @@
  *   (e.g., an inductive probe or a nozzle-based probe-switch.)
  */
 //#define FIX_MOUNTED_PROBE
-#if ENABLED(ESCALOPLAB_PIEZO_PROBE)
-  // Piezo sensor: the nozzle itself is the probe. Wire the piezo board's output to the Z endstop input in place
+#if ENABLED(ESCALOPLAB_PROBE)
+  // Piezo sensor (the nozzle itself is the probe) or a fixed probe beside the nozzle (1.9.22). Wire the piezo board's output to the Z endstop input in place
   // of the Z switch (Y-MAX plug, D15, with the TFT24; Z-MIN plug, D18, without). Check its state with M119.
   #define FIX_MOUNTED_PROBE
 #endif
@@ -1592,6 +1599,8 @@
  */
 #if ENABLED(ESCALOPLAB_PIEZO_PROBE)
   #define NOZZLE_TO_PROBE_OFFSET { 0, 0, 0 }  // Piezo: probe point = nozzle tip
+#elif defined(ESCALOPLAB_PROBE_OFFSET)
+  #define NOZZLE_TO_PROBE_OFFSET ESCALOPLAB_PROBE_OFFSET  // TripleF3D 1.9.22: from the printer file
 #else
   #define NOZZLE_TO_PROBE_OFFSET { 10, 10, 0 }
 #endif
@@ -1655,7 +1664,7 @@
  * A total of 3 or more adds more slow probes, taking the average.
  */
 //#define MULTIPLE_PROBING 2
-#if ENABLED(ESCALOPLAB_PIEZO_PROBE)
+#if ENABLED(ESCALOPLAB_PROBE)
   #define MULTIPLE_PROBING 2   // Piezo: probe twice per point and average
 #endif
 //#define EXTRA_PROBING    1
@@ -1687,7 +1696,7 @@
 
 // Enable the M48 repeatability test to test probe accuracy
 //#define Z_MIN_PROBE_REPEATABILITY_TEST
-#if ENABLED(ESCALOPLAB_PIEZO_PROBE)
+#if ENABLED(ESCALOPLAB_PROBE)
   #define Z_MIN_PROBE_REPEATABILITY_TEST   // M48: test piezo repeatability
 #endif
 
@@ -1998,7 +2007,7 @@
 //#define AUTO_BED_LEVELING_3POINT
 //#define AUTO_BED_LEVELING_LINEAR
 //#define AUTO_BED_LEVELING_BILINEAR
-#if ENABLED(ESCALOPLAB_PIEZO_PROBE)
+#if ENABLED(ESCALOPLAB_PROBE)
   #define AUTO_BED_LEVELING_BILINEAR
 #endif
 //#define AUTO_BED_LEVELING_UBL
@@ -2016,7 +2025,7 @@
  * leveling immediately after G28.
  */
 //#define RESTORE_LEVELING_AFTER_G28
-#if ENABLED(ESCALOPLAB_PIEZO_PROBE)
+#if ENABLED(ESCALOPLAB_PROBE)
   #define RESTORE_LEVELING_AFTER_G28
 #endif
 //#define ENABLE_LEVELING_AFTER_G28
@@ -2154,7 +2163,7 @@
  * Include a guided procedure if manual probing is enabled.
  */
 //#define LCD_BED_LEVELING
-#if ENABLED(ESCALOPLAB_PIEZO_PROBE)
+#if ENABLED(ESCALOPLAB_PROBE)
   #define LCD_BED_LEVELING
 #endif
 
@@ -2224,7 +2233,7 @@
  * - If stepper drivers sleep, XY homing may be required again before Z homing.
  */
 //#define Z_SAFE_HOMING
-#if ENABLED(ESCALOPLAB_PIEZO_PROBE)
+#if ENABLED(ESCALOPLAB_PROBE)
   #define Z_SAFE_HOMING   // Piezo: home Z at the bed center, never off the edge
 #endif
 
