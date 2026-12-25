@@ -18,6 +18,24 @@
   // Lift 5 mm before homing X/Y (never drag the probe over the bed), and 30 mm once Z is homed (owner, 1.9.12)
   #define Z_HOMING_HEIGHT  5
   #define Z_AFTER_HOMING  30
+  // 1.9.23 (owner): X and Y travel 190 mm (the v80 default is 210); X/Y_MAX_POS, the bed centre (Z homing point)
+  // and the leveling grid follow from these
+  #undef X_BED_SIZE
+  #define X_BED_SIZE 190
+  #undef Y_BED_SIZE
+  #define Y_BED_SIZE 190
+  // 1.9.23 (owner): Z homing and leveling at 18 mm/s (both probe touches); Z top speed 20 so they can reach it
+  #undef HOMING_FEEDRATE_MM_M
+  #define HOMING_FEEDRATE_MM_M { (50*60), (50*60), (18*60) }
+  #undef Z_PROBE_FEEDRATE_FAST
+  #define Z_PROBE_FEEDRATE_FAST (18*60)
+  #undef Z_PROBE_FEEDRATE_SLOW
+  #define Z_PROBE_FEEDRATE_SLOW Z_PROBE_FEEDRATE_FAST
+  #undef DEFAULT_MAX_FEEDRATE
+  #define DEFAULT_MAX_FEEDRATE { 200, 200, 20, 50 }
+  // 1.9.23 (owner): the extruder may run from 140 C (the default refuses below 170 C)
+  #undef EXTRUDE_MINTEMP
+  #define EXTRUDE_MINTEMP 140
   #undef ESCALOPLAB_VARIANT
   #define ESCALOPLAB_VARIANT "00003"
   #undef ESCALOPLAB_VARIANT_LABEL
