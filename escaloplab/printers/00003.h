@@ -18,12 +18,7 @@
   // Lift 5 mm before homing X/Y (never drag the probe over the bed), and 30 mm once Z is homed (owner, 1.9.12)
   #define Z_HOMING_HEIGHT  5
   #define Z_AFTER_HOMING  30
-  // 1.9.23 (owner): X and Y travel 190 mm (the v80 default is 210); X/Y_MAX_POS, the bed centre (Z homing point)
-  // and the leveling grid follow from these
-  #undef X_BED_SIZE
-  #define X_BED_SIZE 190
-  #undef Y_BED_SIZE
-  #define Y_BED_SIZE 190
+  // (1.9.23 set X/Y 190 mm here; from 1.9.24 every v80 220 is 190 x 190)
   // 1.9.23 (owner): Z homing and leveling at 18 mm/s (both probe touches); Z top speed 20 so they can reach it
   #undef HOMING_FEEDRATE_MM_M
   #define HOMING_FEEDRATE_MM_M { (50*60), (50*60), (18*60) }

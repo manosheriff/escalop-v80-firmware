@@ -143,7 +143,7 @@ def set_key(cfg, key, value):
 
 def config(src, dst, bed):
     cfg = open(src, encoding="utf-8").read()
-    size = {210: ("X0 Y0 Z0", "X210 Y210 Z200"), 300: ("X0 Y0 Z0", "X300 Y300 Z200")}[bed]
+    size = {190: ("X0 Y0 Z0", "X190 Y190 Z200"), 300: ("X0 Y0 Z0", "X300 Y300 Z200")}[bed]
     for k, v in [
         ("serial_port", "P1:8 P2:0 P3:0 P4:0"),          # 250000, = BAUDRATE_2 in Marlin's Configuration.h
         ("title_background_color", "0x1D1F27"),
@@ -200,7 +200,7 @@ def config(src, dst, bed):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("btt", nargs="?", default=DEFAULT_BTT)
-    ap.add_argument("--bed", type=int, default=210, choices=(210, 300))
+    ap.add_argument("--bed", type=int, default=190, choices=(190, 300))  # 1.9.24: the v80 220 bed prints 190 x 190 (owner)
     ap.add_argument("--printer", choices=sorted(PRINTERS), help="a printer's own colours")
     a = ap.parse_args()
     global ACCENT, LIGHT, OUT

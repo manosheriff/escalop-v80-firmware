@@ -39,6 +39,32 @@
  */
 void GcodeSuite::M486() {
 
+  #if ENABLED(ESCALOPLAB_CANCEL_OBJECTS_TFT)
+    // TripleF3D 1.9.24: the slicer (Orca) names each object with "M486 A<name>" right after "M486 S<n>". The name
+    // isn't a number, so its capital letters would be read as more parameters: an "S", "C", "P", "T" or "U" in a
+    // name could pick, skip or reset objects. A line that has a name only sets (S, given before the name) and names.
+    // Lines for the touch screen's "Skip object" list (escaloplab/tft24):
+    //   TF3D:OBJ <index> <name>                          the slicer named an object
+    //   TF3D:OBJS <count> <active, -1 none> <skipped>    after T/P/U/C, and for a plain "M486" (skipped: hex mask)
+    // Found in the raw line (a name like "3DBenchy" would pass for "A3" plus more letters to the parser)
+    const char *name = nullptr;
+    for (const char *c = parser.command_ptr + 1; *c; ++c)
+      if (*c == 'A' && c[-1] == ' ') { name = c + 1 + (c[1] == '"'); break; }  // RRF style: A"name"
+    if (name) {
+      // an S before the name ("M486 S2 A<name>") still selects the object
+      for (const char *c = parser.command_ptr; c < name - 1; ++c)
+        if (*c == 'S' && (NUMERIC(c[1]) || c[1] == '-')) { cancelable.set_active_object(atoi(c + 1)); break; }
+      if (cancelable.active_object >= 0) {
+        SERIAL_ECHOPGM("TF3D:OBJ ", cancelable.active_object);
+        SERIAL_CHAR(' ');
+        for (uint8_t i = 0; i < 24 && name[i] > ' ' && name[i] != '*' && name[i] != '"'; ++i) SERIAL_CHAR(name[i]);
+        SERIAL_EOL();
+      }
+      return;
+    }
+    const bool report = !parser.seen("STPUC") || parser.seen("TPUC");
+  #endif
+
   if (parser.seen('T')) {
     cancelable.reset();
     cancelable.object_count = parser.intval('T', 1);
@@ -52,6 +78,14 @@ void GcodeSuite::M486() {
   if (parser.seenval('P')) cancelable.cancel_object(parser.value_int());
 
   if (parser.seenval('U')) cancelable.uncancel_object(parser.value_int());
+
+  #if ENABLED(ESCALOPLAB_CANCEL_OBJECTS_TFT)
+    if (report) {
+      SERIAL_ECHOPGM("TF3D:OBJS ", cancelable.object_count, " ", cancelable.active_object, " ");
+      SERIAL_PRINT(cancelable.canceled, PrintBase::Hex);
+      SERIAL_EOL();
+    }
+  #endif
 }
 
 #endif // CANCEL_OBJECTS

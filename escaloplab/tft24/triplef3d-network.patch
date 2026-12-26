@@ -1,7 +1,7 @@
 From be28b4b0d5e99bc25999957c1adca8ce93b50296 Mon Sep 17 00:00:00 2001
 From: TripleF3D <noreply@triplef3d.com>
 Date: Mon, 14 Dec 2026 18:29:58 +0200
-Subject: [PATCH 1/5] TripleF3D: Network menu (Wi-Fi status, network list,
+Subject: [PATCH 1/6] TripleF3D: Network menu (Wi-Fi status, network list,
  password keyboard, updates)
 
 ---
@@ -752,7 +752,7 @@ index d051730..8d71391 100644
 From 0c3bad00d2e391f6ca8fed2fcad18ef359a9b3db Mon Sep 17 00:00:00 2001
 From: TripleF3D <noreply@triplef3d.com>
 Date: Mon, 14 Dec 2026 20:19:23 +0200
-Subject: [PATCH 2/5] TripleF3D: separate Wi-Fi and Firmware menus, real
+Subject: [PATCH 2/6] TripleF3D: separate Wi-Fi and Firmware menus, real
  printer state, update check results
 
 ---
@@ -1216,7 +1216,7 @@ index 1524291..1ee2300 100644
 From 263e08b6cf1add78c1744e855908989b966da20f Mon Sep 17 00:00:00 2001
 From: TripleF3D <noreply@triplef3d.com>
 Date: Mon, 14 Dec 2026 21:04:37 +0200
-Subject: [PATCH 3/5] TripleF3D: Firmware menu shows check time, install
+Subject: [PATCH 3/6] TripleF3D: Firmware menu shows check time, install
  progress through the restart, and the result
 
 ---
@@ -1410,7 +1410,7 @@ index 212ee5e..0fad445 100644
 From 087e5fceeef92fa582b1adeaa2765455a13a2330 Mon Sep 17 00:00:00 2001
 From: TripleF3D <noreply@triplef3d.com>
 Date: Mon, 14 Dec 2026 21:59:16 +0200
-Subject: [PATCH 4/5] TripleF3D: Wi-Fi scan shows its stage, asks again, says
+Subject: [PATCH 4/6] TripleF3D: Wi-Fi scan shows its stage, asks again, says
  why it failed
 
 ---
@@ -1493,7 +1493,7 @@ index 0fad445..69ad0e5 100644
 From 73c8d8b589365f7fd13a308bc725338acb0bfd6b Mon Sep 17 00:00:00 2001
 From: manosheriff <manoosherif@hotmail.com>
 Date: Tue, 15 Dec 2026 00:16:04 +0200
-Subject: [PATCH 5/5] TripleF3D: Print opens the printer's SD card directly; no
+Subject: [PATCH 5/6] TripleF3D: Print opens the printer's SD card directly; no
  TFT SD (the slot is shared with the printer over EXP2)
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
@@ -1553,6 +1553,480 @@ index 5a94702..1078771 100644
  
        #ifdef USB_FLASH_DRIVE_SUPPORT
          case PRINT_KEY_TFT_USB:
+-- 
+2.52.0.windows.1
+
+
+From 4465e13117ab7112d88cd28c6d2d4a1be234c009 Mon Sep 17 00:00:00 2001
+From: manosheriff <manoosherif@hotmail.com>
+Date: Sat, 26 Dec 2026 21:22:38 +0200
+Subject: [PATCH 6/6] TripleF3D: Skip object menu (M486, printer 1.9.24+) and
+ print previews for files on the printer's SD card (M9130)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AXuTqmdvh5524seAh8d7Qf
+---
+ TFT/src/User/API/OnboardPreview.c | 114 +++++++++++++++++++++
+ TFT/src/User/API/OnboardPreview.h |  19 ++++
+ TFT/src/User/Menu/More.c          |  13 ++-
+ TFT/src/User/Menu/Network.c       |  13 +++
+ TFT/src/User/Menu/Print.c         |   6 +-
+ TFT/src/User/Menu/PrintingMenu.c  |   2 +-
+ TFT/src/User/Menu/SkipObject.c    | 163 ++++++++++++++++++++++++++++++
+ TFT/src/User/Menu/SkipObject.h    |  21 ++++
+ TFT/src/User/includes.h           |   2 +
+ 9 files changed, 349 insertions(+), 4 deletions(-)
+ create mode 100644 TFT/src/User/API/OnboardPreview.c
+ create mode 100644 TFT/src/User/API/OnboardPreview.h
+ create mode 100644 TFT/src/User/Menu/SkipObject.c
+ create mode 100644 TFT/src/User/Menu/SkipObject.h
+
+diff --git a/TFT/src/User/API/OnboardPreview.c b/TFT/src/User/API/OnboardPreview.c
+new file mode 100644
+index 0000000..05540be
+--- /dev/null
++++ b/TFT/src/User/API/OnboardPreview.c
+@@ -0,0 +1,114 @@
++// TripleF3D: print previews for files on the printer's SD card (see OnboardPreview.h and the printer's
++// escaloplab_thumb.cpp). The preview is stored where the screen keeps the preview of a file on its own storage
++// (ICON_PREVIEW in the SPI flash, the classic RGB565 layout), so the printing screen shows it on its Babystep key.
++#include "OnboardPreview.h"
++#include "includes.h"
++
++#if ICON_WIDTH == 70 && ICON_HEIGHT == 70  // the printer sends 70x70 only (the BTT TFT24's size)
++
++#define PREVIEW_SIZE 70
++
++static uint8_t  pixels[PREVIEW_SIZE * PREVIEW_SIZE * 2];  // RGB565, high byte first (the classic flash layout)
++static uint8_t  rowsGot[(PREVIEW_SIZE + 7) / 8];
++static uint8_t  rowCount;
++static int8_t   result;  // -1 waiting, 0 no preview, 1 all rows sent
++
++static int hexValue(char c)
++{
++  if (c >= '0' && c <= '9') return c - '0';
++  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
++  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
++  return -1;
++}
++
++void onboardPreviewParseAck(const char * word, const char * rest)
++{
++  if (strcmp(word, "THEND") == 0)
++  {
++    while (*rest == ' ') rest++;
++    result = (*rest == '1') ? 1 : 0;
++    return;
++  }
++
++  // TH <row> <280 hex digits>
++  while (*rest == ' ') rest++;
++  const int row = atoi(rest);
++
++  if (row < 0 || row >= PREVIEW_SIZE)
++    return;
++
++  while (*rest && *rest != ' ') rest++;
++  while (*rest == ' ') rest++;
++
++  uint8_t * out = pixels + row * PREVIEW_SIZE * 2;
++
++  for (uint16_t i = 0; i < PREVIEW_SIZE * 2; i++)
++  {
++    const int hi = hexValue(rest[2 * i]);
++    const int lo = (hi < 0) ? -1 : hexValue(rest[2 * i + 1]);
++
++    if (lo < 0)  // a short or damaged line: this row doesn't count
++      return;
++
++    out[i] = (uint8_t)((hi << 4) | lo);
++  }
++
++  if (!(rowsGot[row / 8] & (1 << (row % 8))))
++  {
++    rowsGot[row / 8] |= 1 << (row % 8);
++    rowCount++;
++  }
++}
++
++bool onboardPreviewToFlash(const char * path)
++{
++  memset(rowsGot, 0, sizeof(rowsGot));
++  rowCount = 0;
++  result = -1;
++
++  mustStoreCmd("M9130 %s\n", path);
++
++  const uint32_t start = OS_GetTimeMs();
++
++  while (result < 0 && OS_GetTimeMs() - start < 4000)  // about 1 s with a preview; older printer firmware never answers
++    loopProcess();
++
++  if (result != 1 || rowCount != PREVIEW_SIZE)
++    return false;
++
++  uint32_t addr = ICON_ADDR(ICON_PREVIEW);
++  const uint16_t w = PREVIEW_SIZE, h = PREVIEW_SIZE;
++  uint8_t buf[256];
++  uint16_t bnum = 0;
++
++  for (uint16_t s = 0; s < (PREVIEW_SIZE * PREVIEW_SIZE * 2 + 4 + W25QXX_SECTOR_SIZE - 1) / W25QXX_SECTOR_SIZE; s++)
++    W25Qxx_EraseSector(addr + s * W25QXX_SECTOR_SIZE);
++
++  memcpy(buf, &w, sizeof(w));
++  memcpy(buf + 2, &h, sizeof(h));
++  bnum = 4;
++
++  for (uint16_t i = 0; i < sizeof(pixels); i++)
++  {
++    buf[bnum++] = pixels[i];
++
++    if (bnum == 256)
++    {
++      W25Qxx_WritePage(buf, addr, 256);
++      addr += 256;
++      bnum = 0;
++    }
++  }
++
++  if (bnum)
++    W25Qxx_WritePage(buf, addr, bnum);
++
++  return true;
++}
++
++#else
++
++void onboardPreviewParseAck(const char * word, const char * rest) { (void)word; (void)rest; }
++bool onboardPreviewToFlash(const char * path) { (void)path; return false; }
++
++#endif
+diff --git a/TFT/src/User/API/OnboardPreview.h b/TFT/src/User/API/OnboardPreview.h
+new file mode 100644
+index 0000000..8852e42
+--- /dev/null
++++ b/TFT/src/User/API/OnboardPreview.h
+@@ -0,0 +1,19 @@
++#ifndef _ONBOARD_PREVIEW_H_
++#define _ONBOARD_PREVIEW_H_
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++#include <stdbool.h>
++
++// TripleF3D: print previews for files on the printer's SD card (printer firmware 1.9.24+, M9130).
++// The printer sends the file's 70x70 preview as "TF3D:TH <row> <hex>" lines, then "TF3D:THEND <1|0>".
++void onboardPreviewParseAck(const char * word, const char * rest);  // word = "TH" or "THEND"
++bool onboardPreviewToFlash(const char * path);  // asks for it, waits (at most 4 s) and stores it as the print preview icon
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif
+diff --git a/TFT/src/User/Menu/More.c b/TFT/src/User/Menu/More.c
+index 6705ce6..d4c8b64 100644
+--- a/TFT/src/User/Menu/More.c
++++ b/TFT/src/User/Menu/More.c
+@@ -1,7 +1,7 @@
+ #include "More.h"
+ #include "includes.h"
+ 
+-static const MENUITEMS moreItems = {
++static MENUITEMS moreItems = {  // TripleF3D: not const, key 5 is "Skip object" while printing
+   // title
+   LABEL_MORE,
+   // icon                          label
+@@ -36,6 +36,12 @@ static void isPauseLoadUnload(void)
+ void menuMore(void)
+ {
+   KEY_VALUES key_num = KEY_IDLE;
++  const bool printing = isPrinting();  // TripleF3D: Machine settings gives way to Skip object during a print
++
++  moreItems.items[KEY_ICON_5].icon = printing ? ICON_STOP : ICON_MACHINE_SETTINGS;
++  moreItems.items[KEY_ICON_5].label.address = printing ? "Skip object" : NULL;
++  if (!printing)
++    moreItems.items[KEY_ICON_5].label.index = LABEL_MACHINE_SETTINGS;
+ 
+   menuDrawPage(&moreItems);
+ 
+@@ -73,7 +79,10 @@ void menuMore(void)
+         break;
+ 
+       case KEY_ICON_5:
+-        OPEN_MENU(menuMachineSettings);
++        if (printing)
++          OPEN_MENU(menuSkipObject);
++        else
++          OPEN_MENU(menuMachineSettings);
+         break;
+ 
+       case KEY_ICON_6:
+diff --git a/TFT/src/User/Menu/Network.c b/TFT/src/User/Menu/Network.c
+index 69ad0e5..77cdb58 100644
+--- a/TFT/src/User/Menu/Network.c
++++ b/TFT/src/User/Menu/Network.c
+@@ -81,6 +81,19 @@ void networkParseAck(const char * line)
+   const char * p = line + 5;  // after "TF3D:"
+ 
+   nextWord(&p, word, sizeof(word));
++
++  if (strcmp(word, "OBJ") == 0 || strcmp(word, "OBJS") == 0)  // TripleF3D: Skip object menu (SkipObject.c)
++  {
++    skipObjectParseAck(word, p);
++    return;
++  }
++
++  if (strcmp(word, "TH") == 0 || strcmp(word, "THEND") == 0)  // TripleF3D: print preview from the printer's SD card
++  {
++    onboardPreviewParseAck(word, p);
++    return;
++  }
++
+   net.lastReply = OS_GetTimeMs();
+ 
+   if (strcmp(word, "FW") == 0)  // FW <installed> <state> <percent> <offer|->
+diff --git a/TFT/src/User/Menu/Print.c b/TFT/src/User/Menu/Print.c
+index 1078771..143cd75 100644
+--- a/TFT/src/User/Menu/Print.c
++++ b/TFT/src/User/Menu/Print.c
+@@ -180,7 +180,11 @@ static bool printPageItemSelected(uint16_t index)
+     else
+     {
+       // load model preview in flash if icon exists
+-      setPrintModelIcon(infoFile.source < FS_ONBOARD_MEDIA && model_DecodeToFlash(infoFile.path));
++      // TripleF3D: files on the printer's SD card too (the printer sends the preview, firmware 1.9.24+)
++      if (infoFile.source < FS_ONBOARD_MEDIA)
++        setPrintModelIcon(model_DecodeToFlash(infoFile.path));
++      else
++        setPrintModelIcon(infoFile.source == FS_ONBOARD_MEDIA && onboardPreviewToFlash(infoFile.path + strlen(getFS()) + 1));
+ 
+       char temp_info[FILE_NUM + 50];
+ 
+diff --git a/TFT/src/User/Menu/PrintingMenu.c b/TFT/src/User/Menu/PrintingMenu.c
+index 7063855..7960849 100644
+--- a/TFT/src/User/Menu/PrintingMenu.c
++++ b/TFT/src/User/Menu/PrintingMenu.c
+@@ -517,7 +517,7 @@ void menuPrinting(void)
+   if (lastPrinting == true)
+   {
+     setPauseResumeIcon(&printingItems, lastPause);
+-    printingItems.items[KEY_ICON_5].icon = (infoFile.source < FS_ONBOARD_MEDIA && isPrintModelIcon()) ? ICON_PREVIEW : ICON_BABYSTEP;
++    printingItems.items[KEY_ICON_5].icon = (infoFile.source <= FS_ONBOARD_MEDIA && isPrintModelIcon()) ? ICON_PREVIEW : ICON_BABYSTEP;
+   }
+   else  // returned to this menu after print was done or aborted
+   {
+diff --git a/TFT/src/User/Menu/SkipObject.c b/TFT/src/User/Menu/SkipObject.c
+new file mode 100644
+index 0000000..1e58d9f
+--- /dev/null
++++ b/TFT/src/User/Menu/SkipObject.c
+@@ -0,0 +1,163 @@
++// TripleF3D: skip a failed object mid-print (Marlin M486 "cancel objects", printer firmware 1.9.24+).
++// The list shows only what the printer reports: names from its TF3D:OBJ lines, skipped/printing state from TF3D:OBJS.
++#include "SkipObject.h"
++#include "includes.h"
++
++#define OBJ_MAX      32  // Marlin tracks objects 0..31
++#define OBJ_NAME_LEN 25
++
++static struct
++{
++  char     names[OBJ_MAX][OBJ_NAME_LEN];  // "" = not named (shown as "Object <n>")
++  int8_t   count;                         // -1 = the printer hasn't said yet
++  int8_t   active;
++  uint32_t skipped;                       // bit n = object n skipped
++  uint8_t  seq;                           // changes whenever any of this changes
++  uint32_t lastReply;
++} obj = {.count = -1, .active = -1};
++
++static int8_t skipIndex;
++
++static const char * skipWord(const char * p, char * out, uint8_t size)
++{
++  uint8_t n = 0;
++
++  while (*p == ' ')
++    p++;
++
++  while (*p && *p != ' ' && *p != '\n' && *p != '\r')
++  {
++    if (n < size - 1)
++      out[n++] = *p;
++
++    p++;
++  }
++
++  out[n] = '\0';
++  return p;
++}
++
++void skipObjectParseAck(const char * word, const char * rest)
++{
++  char num[12];
++
++  obj.lastReply = OS_GetTimeMs();
++
++  if (strcmp(word, "OBJ") == 0)  // OBJ <index> <name>
++  {
++    rest = skipWord(rest, num, sizeof(num));
++    const int index = atoi(num);
++
++    if (index < 0 || index >= OBJ_MAX)
++      return;
++
++    if (index == 0)  // the first object of a new print: forget the last print's names
++    {
++      memset(obj.names, 0, sizeof(obj.names));
++      obj.skipped = 0;
++      obj.active = -1;
++      obj.count = 0;
++    }
++
++    skipWord(rest, obj.names[index], OBJ_NAME_LEN);
++
++    if (obj.count < index + 1)
++      obj.count = index + 1;
++
++    obj.seq++;
++  }
++  else if (strcmp(word, "OBJS") == 0)  // OBJS <count> <active> <skipped hex>
++  {
++    rest = skipWord(rest, num, sizeof(num));
++    obj.count = atoi(num);
++    rest = skipWord(rest, num, sizeof(num));
++    obj.active = atoi(num);
++    skipWord(rest, num, sizeof(num));
++    obj.skipped = strtoul(num, NULL, 16);
++
++    if (obj.count > OBJ_MAX)
++      obj.count = OBJ_MAX;
++
++    obj.seq++;
++  }
++}
++
++static void skipSelected(void)
++{
++  mustStoreCmd("M486 P%d\n", skipIndex);
++  mustStoreCmd("M486\n");  // the printer's answer updates the list
++}
++
++void menuSkipObject(void)
++{
++  static char texts[OBJ_MAX][OBJ_NAME_LEN + 4];
++  static char title[40];
++  static char question[80];
++  LISTITEM items[OBJ_MAX];
++  LABEL titleLabel = {.address = title};
++  const uint32_t openedAt = OS_GetTimeMs();
++  uint8_t shownSeq = obj.seq - 1;
++  bool shownOld = false;
++  uint32_t nextAsk = 0;
++  uint8_t itemCount = 0;
++  uint16_t cur;
++
++  while (MENU_IS(menuSkipObject))
++  {
++    // no answer to "M486" within 6 s: the printer firmware is older than 1.9.24
++    const bool tooOld = (int32_t)(obj.lastReply - openedAt) < 0 && OS_GetTimeMs() - openedAt > 6000;
++
++    if (shownSeq != obj.seq || tooOld != shownOld)
++    {
++      shownSeq = obj.seq;
++      shownOld = tooOld;
++      itemCount = 0;
++
++      for (int8_t i = 0; i < obj.count && i < OBJ_MAX; i++)
++      {
++        const bool skipped = (obj.skipped >> i) & 1;
++
++        if (obj.names[i][0])
++          snprintf(texts[i], sizeof(texts[i]), "%s", obj.names[i]);
++        else
++          snprintf(texts[i], sizeof(texts[i]), "Object %d", i + 1);
++
++        items[itemCount].icon = skipped ? CHARICON_CANCEL : (i == obj.active ? CHARICON_PLAY : CHARICON_BULLET);
++        items[itemCount].itemType = LIST_CUSTOMVALUE;
++        items[itemCount].titlelabel.address = texts[i];
++        items[itemCount].valueLabel.address = skipped ? "skipped" : (i == obj.active ? "printing" : "");
++        itemCount++;
++      }
++
++      if (tooOld)
++        strcpy(title, "Printer firmware too old (needs 1.9.24)");
++      else if (obj.count < 0)
++        strcpy(title, "Asking the printer...");
++      else if (obj.count == 0)
++        strcpy(title, "No objects to skip in this print");
++      else
++        strcpy(title, "Skip object: tap one");
++
++      listViewCreate(titleLabel, items, itemCount, NULL, true, NULL, NULL);
++    }
++
++    // the printer's real state, every 3 s
++    if (OS_GetTimeMs() > nextAsk)
++    {
++      nextAsk = OS_GetTimeMs() + 3000;
++      storeCmd("M486\n");
++    }
++
++    cur = listViewGetSelectedIndex();
++
++    if (cur < itemCount && !((obj.skipped >> cur) & 1))
++    {
++      skipIndex = cur;
++      snprintf(question, sizeof(question), "Stop printing \"%s\"? The other objects keep printing.", texts[cur]);
++      popupDialog(DIALOG_TYPE_QUESTION, (char *)"Skip object", question, (char *)"Skip", (char *)"Cancel",
++                  skipSelected, NULL, NULL);
++    }
++
++    loopProcessAndGUI();
++  }
++}
+diff --git a/TFT/src/User/Menu/SkipObject.h b/TFT/src/User/Menu/SkipObject.h
+new file mode 100644
+index 0000000..6960e06
+--- /dev/null
++++ b/TFT/src/User/Menu/SkipObject.h
+@@ -0,0 +1,21 @@
++#ifndef _SKIP_OBJECT_H_
++#define _SKIP_OBJECT_H_
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++#include <stdbool.h>
++#include <stdint.h>
++
++// TripleF3D: skip one object of a print (Marlin M486, printer firmware 1.9.24+). The printer reports:
++//   TF3D:OBJ <index> <name>                        the slicer named an object (at the start of a print)
++//   TF3D:OBJS <count> <active, -1 none> <skipped>  answer to a plain "M486" (skipped: hex bit mask)
++void skipObjectParseAck(const char * word, const char * rest);  // word = "OBJ" or "OBJS"
++void menuSkipObject(void);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif
+diff --git a/TFT/src/User/includes.h b/TFT/src/User/includes.h
+index 8d71391..fe0ce48 100644
+--- a/TFT/src/User/includes.h
++++ b/TFT/src/User/includes.h
+@@ -125,6 +125,8 @@
+ #include "MachineSettings.h"
+ #include "MainPage.h"
+ #include "Network.h"
++#include "SkipObject.h"
++#include "OnboardPreview.h"
+ #include "MarlinMode.h"
+ #include "MBL.h"
+ #include "MeshEditor.h"
 -- 
 2.52.0.windows.1
 

@@ -26,6 +26,9 @@
  */
 
 #include "gcode.h"
+#if ENABLED(ESCALOPLAB_TFT_PREVIEW)
+  #include "../feature/escaloplab_thumb.h"
+#endif
 GcodeSuite gcode;
 
 #if ENABLED(WIFI_CUSTOM_COMMAND)
@@ -1105,6 +1108,9 @@ void GcodeSuite::process_parsed_command(const bool no_ok/*=false*/) {
       #if ENABLED(ESCALOPLAB_WIFI)
         case 9100 ... 9110: escWifi.gcode(parser.codenum, parser.string_arg); break; // M9100-M9110: TripleF3D Wi-Fi (ESP-01)
         case 9120: escWifi.M9120(parser.string_arg); break;                              // M9120: Wi-Fi buttons on the touch screen
+        #if ENABLED(ESCALOPLAB_TFT_PREVIEW)
+          case 9130: escaloplab_send_thumb(parser.string_arg); break;                    // M9130: print preview for the touch screen
+        #endif
       #endif
 
       default: parser.unknown_command_warning(); break;

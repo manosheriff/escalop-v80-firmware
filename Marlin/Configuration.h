@@ -72,7 +72,7 @@
  *           12V PSU, MK2B heatbed + textured PEI, 20x4 Smart Controller,
  *           ESP-01 WiFi (ESP3D) on Serial3. Build volume 210 x 210 x 200.
  */
-#define ESCALOPLAB_FW_VERSION "1.9.23"   // X.Y.Z: the ESP-01 compares it numerically (release tag firmware-vX.Y.Z)
+#define ESCALOPLAB_FW_VERSION "1.9.24"   // X.Y.Z: the ESP-01 compares it numerically (release tag firmware-vX.Y.Z)
 #define ESCALOPLAB_VARIANT    ""        // "" = standard v80; a variant build sets its name (escaloplab/variants)
 #define ESCALOPLAB_VARIANT_LABEL ""     // " (300-bowden)" in a variant build: M115 shows it, Escalop Workshop reads it
 #define DETAILED_BUILD_VERSION SHORT_BUILD_VERSION " TripleF3D-" ESCALOPLAB_FW_VERSION ESCALOPLAB_VARIANT_LABEL
@@ -103,6 +103,7 @@
 // Escaloplab v80 Wi-Fi: the ESP-01 module on Serial0 (protocol in workshop/tools/escaloplab/esp01/PROTOCOL.md).
 // Wi-Fi setup from the LCD, firmware updates over Wi-Fi or from the SD card, fast uploads to the SD card.
 #define ESCALOPLAB_WIFI
+#define ESCALOPLAB_TFT_PREVIEW  // TripleF3D 1.9.24: M9130 sends SD files' print previews to the touch screen
 
 // TripleF3D Info screen (20x4 LCD or 128x64 screen): one full-screen card deck in place of the
 // stock "About Printer" menus. Turn the dial to flip cards, click to leave.
@@ -1825,8 +1826,8 @@
 // @section geometry
 
 // The size of the printable area
-#define X_BED_SIZE 210   // Escaloplab build volume 210 x 210 x 200
-#define Y_BED_SIZE 210
+#define X_BED_SIZE 190   // Escaloplab build volume 190 x 190 x 200 (TripleF3D 1.9.24: the real v80 bed, owner; was 210)
+#define Y_BED_SIZE 190
 
 // Travel limits (linear=mm, rotational=°) after homing, corresponding to endstop positions.
 #define X_MIN_POS 0

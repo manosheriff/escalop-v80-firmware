@@ -277,6 +277,7 @@ void GCodeParser::parse(char *p) {
     case 23: case 28: case 30: case 117 ... 118: case 928:
     TERN_(ESCALOPLAB_WIFI, case 9100 ... 9110:)   // TripleF3D Wi-Fi: raw text, split by the handler
     TERN_(ESCALOPLAB_WIFI, case 9120:)            // TripleF3D Wi-Fi buttons on the touch screen
+    TERN_(ESCALOPLAB_TFT_PREVIEW, case 9130:)     // TripleF3D 1.9.24: print preview for the touch screen (a path)
       string_arg = unescape_string(p);
       return;
     default: break;

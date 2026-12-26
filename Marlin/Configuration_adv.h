@@ -3884,8 +3884,10 @@
  * Implement M486 to allow Marlin to skip objects
  */
 //#define CANCEL_OBJECTS
+#define CANCEL_OBJECTS                 // TripleF3D 1.9.24: skip a failed object mid-print (M486, slicer "exclude objects")
+#define ESCALOPLAB_CANCEL_OBJECTS_TFT  // TripleF3D 1.9.24: safe M486 A<name> + TF3D:OBJ lines for the touch screen
 #if ENABLED(CANCEL_OBJECTS)
-  #define CANCEL_OBJECTS_REPORTING // Emit the current object as a status message
+  //#define CANCEL_OBJECTS_REPORTING // Emit the current object as a status message (TripleF3D: off, it rewrote the status line at every object change)
 #endif
 
 /**
