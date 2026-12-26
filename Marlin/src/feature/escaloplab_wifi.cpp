@@ -568,6 +568,9 @@ void EscWifi::M9110(char *p) {
   uint16_t n_bad = 0, n_short = 0, n_crc = 0, n_bad_row = 0;
   char first_bad[48] = "";
   millis_t next_lcd = t_start + 500, next_temp = t_start;
+  #ifdef SERIAL_PORT_2
+    millis_t next_busy = t_start;
+  #endif
   PGM_P fail = nullptr;                                 // "#X <reason>" when set
   bool done = false;
 
@@ -643,6 +646,14 @@ void EscWifi::M9110(char *p) {
       EscWifiUI::transfer_progress(PSTR("Receiving over Wi-Fi"), name, total, size);
       next_lcd = millis() + 500;
     }
+    #ifdef SERIAL_PORT_2
+      // 1.9.25: tell the touch screen we're busy (it gave up on its own commands after 15 s of silence:
+      // "pending gcode released ack time out"). Sent here, while the ESP-01 waits for "#A" and sends nothing.
+      if (ELAPSED(millis(), next_busy)) {
+        for (PGM_P m = PSTR("echo:busy: processing\n"); const char ch = pgm_read_byte(m); ++m) MYSERIAL2.write(ch);
+        next_busy = millis() + 2000;
+      }
+    #endif
     SERIAL_ECHOLNPGM("#A");
   }
 
